@@ -1,5 +1,7 @@
 # Insight Studio: automated EDA in the browser
 
+**▶ Live demo: https://abdullahalnejaimi.github.io/insight-studio/**
+
 Drop in any CSV and get an analyst's first hour of exploratory data analysis in under a second:
 trends, seasonality, correlations, segment analysis, outliers and data-quality checks,
 written up as plain-English insights.
