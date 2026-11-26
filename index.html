@@ -189,7 +189,7 @@ footer a{color:var(--accent);text-decoration:none}
   <div class="kpis" id="kpis"></div>
 
   <section class="card">
-    <div class="ch"><div><h2>Auto-generated insights</h2><p class="sub">Ranked findings written straight from the statistics. No AI API, just math.</p></div></div>
+    <div class="ch"><div><h2>Auto-generated insights</h2><p class="sub">Ranked findings written straight from the statistics. No AI API, just math. Every relationship is tested for statistical significance, corrected for how many were tried.</p></div></div>
     <div class="insights" id="insights"></div>
   </section>
 
@@ -231,7 +231,7 @@ footer a{color:var(--accent);text-decoration:none}
     <div class="tablewrap" id="preview"></div>
   </section>
 
-  <footer>Built with vanilla JavaScript and hand-written SVG charts. No frameworks, no chart libraries, no server.</footer>
+  <footer>Built with vanilla JavaScript and hand-written SVG charts. No frameworks, no chart libraries, no server.<br>Sample data: <a href="https://archive.ics.uci.edu/dataset/275/bike+sharing+dataset" target="_blank" rel="noopener">UCI Bike Sharing Dataset</a> (Capital Bikeshare via Fanaee-T &amp; Gama, 2013), CC BY 4.0.</footer>
 </main>
 
 <div id="tip"></div>
@@ -246,42 +246,743 @@ const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;"
 const trunc = (s, n) => (s.length > n ? s.slice(0, n - 1) + "…" : s);
 
 /* ---------------------------------------------------------------- sample data */
-function mulberry32(a) { return function () { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
-function makeSample() {
-  const r = mulberry32(7);
-  const gauss = () => { let u = 0, v = 0; while (!u) u = r(); while (!v) v = r(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); };
-  const pick = (arr, w) => { let x = r() * w.reduce((a, b) => a + b, 0); for (let i = 0; i < arr.length; i++) { x -= w[i]; if (x <= 0) return arr[i]; } return arr[arr.length - 1]; };
-  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-  const regions = ["North", "South", "East", "West"];
-  const cats = ["Electronics", "Home", "Fashion", "Sports", "Beauty"];
-  const price = { Electronics: 240, Home: 85, Fashion: 55, Sports: 70, Beauty: 32 };
-  const channels = ["Web", "Mobile App", "Store"];
-  const season = [0.8, 0.85, 0.95, 1, 1, 0.95, 0.9, 0.95, 1, 1.1, 1.5, 1.85];
-  const headers = ["order_id", "order_date", "region", "category", "channel", "customer_age", "discount_pct", "units", "unit_price", "revenue", "delivery_days", "rating"];
-  const rows = []; let id = 100000;
-  const start = new Date(2024, 0, 1);
-  for (let day = 0; day < 731; day++) {
-    const d = new Date(start); d.setDate(d.getDate() + day);
-    const t = day / 730;
-    const n = Math.max(0, Math.round(3 * (1 + 0.55 * t) * season[d.getMonth()] + gauss() * 1.1));
-    const ds = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-    for (let k = 0; k < n; k++) {
-      const region = pick(regions, [1, 1, 1, 0.7 + 1.4 * t]);
-      const cat = pick(cats, [2, 3, 3, 2, 2]);
-      const channel = pick(channels, [4, 1.5 + 3 * t, 3]);
-      const age = clamp(Math.round(36 + gauss() * 11), 18, 75);
-      const disc = pick([0, 5, 10, 15, 20, 30], [5, 2, 3, 2, 2, 1]);
-      let units = Math.max(1, Math.round(1 + disc / 7 + Math.abs(gauss()) * 1.1));
-      if (r() < 0.006) units = 25 + Math.floor(r() * 40); // bulk orders: outliers
-      const up = Math.round(price[cat] * (0.6 + r() * 0.8) * (1 - disc / 100) * 100) / 100;
-      const rev = Math.round(units * up * 100) / 100;
-      const del = channel === "Store" ? 0 : Math.max(1, Math.round(3 + gauss() * 1.4 + (region === "South" ? 1.6 : 0)));
-      let rating = clamp(Math.round((4.85 - 0.28 * del + gauss() * 0.35) * 10) / 10, 1, 5);
-      rows.push([String(id++), ds, region, cat, channel, String(age), String(disc), String(units), up.toFixed(2), rev.toFixed(2), String(del), r() < 0.04 ? "" : rating.toFixed(1)]);
-    }
-  }
-  return { headers, rows };
-}
+// Real data: Capital Bikeshare (Washington, DC) daily rentals 2011-2012 with weather, from the UCI Machine Learning
+// Repository (Fanaee-T & Gama, 2013, doi:10.1007/s13748-013-0040-3, CC BY 4.0). Codes are turned into words and the
+// normalized weather values back into real units (deg C, %, km/h); every count is unchanged.
+const SAMPLE_NAME = "capital_bikeshare_2011-2012.csv";
+const SAMPLE_CSV = `date,season,weekday,day_type,weather,temp_c,humidity_pct,wind_kmh,casual_riders,registered_riders,total_rentals
+2011-01-01,Winter,Saturday,Weekend,Mist / cloudy,14.1,81,10.7,331,654,985
+2011-01-02,Winter,Sunday,Weekend,Mist / cloudy,14.9,70,16.7,131,670,801
+2011-01-03,Winter,Monday,Working day,Clear,8.1,44,16.6,120,1229,1349
+2011-01-04,Winter,Tuesday,Working day,Clear,8.2,59,10.7,108,1454,1562
+2011-01-05,Winter,Wednesday,Working day,Clear,9.3,44,12.5,82,1518,1600
+2011-01-06,Winter,Thursday,Working day,Clear,8.4,52,6.0,88,1518,1606
+2011-01-07,Winter,Friday,Working day,Mist / cloudy,8.1,50,11.3,148,1362,1510
+2011-01-08,Winter,Saturday,Weekend,Mist / cloudy,6.8,54,17.9,68,891,959
+2011-01-09,Winter,Sunday,Weekend,Clear,5.7,43,24.3,54,768,822
+2011-01-10,Winter,Monday,Working day,Clear,6.2,48,15.0,41,1280,1321
+2011-01-11,Winter,Tuesday,Working day,Mist / cloudy,6.9,69,8.2,43,1220,1263
+2011-01-12,Winter,Wednesday,Working day,Clear,7.1,60,20.4,25,1137,1162
+2011-01-13,Winter,Thursday,Working day,Clear,6.8,47,20.2,38,1368,1406
+2011-01-14,Winter,Friday,Working day,Clear,6.6,54,8.5,54,1367,1421
+2011-01-15,Winter,Saturday,Weekend,Mist / cloudy,9.6,50,10.6,222,1026,1248
+2011-01-16,Winter,Sunday,Weekend,Clear,9.5,48,12.6,251,953,1204
+2011-01-17,Winter,Monday,Holiday,Mist / cloudy,7.2,54,13.0,117,883,1000
+2011-01-18,Winter,Tuesday,Working day,Mist / cloudy,8.9,86,9.8,9,674,683
+2011-01-19,Winter,Wednesday,Working day,Mist / cloudy,12.0,74,14.0,78,1572,1650
+2011-01-20,Winter,Thursday,Working day,Mist / cloudy,10.7,54,13.1,83,1844,1927
+2011-01-21,Winter,Friday,Working day,Clear,7.3,46,23.7,75,1468,1543
+2011-01-22,Winter,Saturday,Weekend,Clear,2.4,40,11.5,93,888,981
+2011-01-23,Winter,Sunday,Weekend,Clear,4.0,44,16.5,150,836,986
+2011-01-24,Winter,Monday,Working day,Clear,4.0,49,10.6,86,1330,1416
+2011-01-25,Winter,Tuesday,Working day,Mist / cloudy,9.2,62,8.7,186,1799,1985
+2011-01-26,Winter,Wednesday,Working day,Light rain / snow,8.9,86,19.7,34,472,506
+2011-01-27,Winter,Thursday,Working day,Clear,8.0,69,7.6,15,416,431
+2011-01-28,Winter,Friday,Working day,Mist / cloudy,8.3,79,8.3,38,1129,1167
+2011-01-29,Winter,Saturday,Weekend,Clear,8.1,65,9.7,123,975,1098
+2011-01-30,Winter,Sunday,Weekend,Clear,8.9,72,5.0,140,956,1096
+2011-01-31,Winter,Monday,Working day,Mist / cloudy,7.4,60,12.5,42,1459,1501
+2011-02-01,Winter,Tuesday,Working day,Mist / cloudy,7.9,83,3.6,47,1313,1360
+2011-02-02,Winter,Wednesday,Working day,Mist / cloudy,10.7,78,17.7,72,1454,1526
+2011-02-03,Winter,Thursday,Working day,Clear,7.7,44,18.6,61,1489,1550
+2011-02-04,Winter,Friday,Working day,Mist / cloudy,8.7,59,8.6,88,1620,1708
+2011-02-05,Winter,Saturday,Weekend,Mist / cloudy,9.6,93,10.8,100,905,1005
+2011-02-06,Winter,Sunday,Weekend,Clear,11.7,57,9.5,354,1269,1623
+2011-02-07,Winter,Monday,Working day,Clear,11.1,74,3.0,120,1592,1712
+2011-02-08,Winter,Tuesday,Working day,Clear,9.1,54,24.3,64,1466,1530
+2011-02-09,Winter,Wednesday,Working day,Mist / cloudy,5.5,49,12.7,53,1552,1605
+2011-02-10,Winter,Thursday,Working day,Clear,5.9,44,14.9,47,1491,1538
+2011-02-11,Winter,Friday,Working day,Clear,7.8,51,7.3,149,1597,1746
+2011-02-12,Winter,Saturday,Weekend,Clear,9.1,54,13.6,288,1184,1472
+2011-02-13,Winter,Sunday,Weekend,Clear,13.0,46,17.5,397,1192,1589
+2011-02-14,Winter,Monday,Working day,Clear,17.0,38,28.0,208,1705,1913
+2011-02-15,Winter,Tuesday,Working day,Clear,10.9,31,19.5,140,1675,1815
+2011-02-16,Winter,Wednesday,Working day,Clear,13.0,42,16.9,218,1897,2115
+2011-02-17,Winter,Thursday,Working day,Clear,17.9,51,15.4,259,2216,2475
+2011-02-18,Winter,Friday,Working day,Clear,21.4,52,17.7,579,2348,2927
+2011-02-19,Winter,Saturday,Weekend,Clear,16.4,19,34.0,532,1103,1635
+2011-02-20,Winter,Sunday,Weekend,Clear,11.7,41,15.0,639,1173,1812
+2011-02-21,Winter,Monday,Holiday,Mist / cloudy,12.4,61,20.6,195,912,1107
+2011-02-22,Winter,Tuesday,Working day,Clear,7.5,58,13.1,74,1376,1450
+2011-02-23,Winter,Wednesday,Working day,Clear,9.1,42,6.3,139,1778,1917
+2011-02-24,Winter,Thursday,Working day,Mist / cloudy,12.1,70,16.8,100,1707,1807
+2011-02-25,Winter,Friday,Working day,Mist / cloudy,14.9,71,23.2,120,1341,1461
+2011-02-26,Winter,Saturday,Weekend,Clear,11.6,54,12.5,424,1545,1969
+2011-02-27,Winter,Sunday,Weekend,Clear,14.1,68,8.4,694,1708,2402
+2011-02-28,Winter,Monday,Working day,Mist / cloudy,16.7,88,19.4,81,1365,1446
+2011-03-01,Winter,Tuesday,Working day,Clear,10.9,54,14.5,137,1714,1851
+2011-03-02,Winter,Wednesday,Working day,Clear,13.7,45,20.6,231,1903,2134
+2011-03-03,Winter,Thursday,Working day,Clear,8.1,32,15.1,123,1562,1685
+2011-03-04,Winter,Friday,Working day,Mist / cloudy,10.7,61,13.6,214,1730,1944
+2011-03-05,Winter,Saturday,Weekend,Mist / cloudy,15.8,79,16.9,640,1437,2077
+2011-03-06,Winter,Sunday,Weekend,Mist / cloudy,15.4,95,23.0,114,491,605
+2011-03-07,Winter,Monday,Working day,Clear,10.7,55,22.9,244,1628,1872
+2011-03-08,Winter,Tuesday,Working day,Clear,12.0,42,8.1,316,1817,2133
+2011-03-09,Winter,Wednesday,Working day,Mist / cloudy,12.1,78,14.8,191,1700,1891
+2011-03-10,Winter,Thursday,Working day,Light rain / snow,16.0,0,17.5,46,577,623
+2011-03-11,Winter,Friday,Working day,Mist / cloudy,13.0,65,15.6,247,1730,1977
+2011-03-12,Winter,Saturday,Weekend,Clear,13.5,59,14.8,724,1408,2132
+2011-03-13,Winter,Sunday,Weekend,Clear,15.8,53,18.1,982,1435,2417
+2011-03-14,Winter,Monday,Working day,Clear,13.3,50,9.2,359,1687,2046
+2011-03-15,Winter,Tuesday,Working day,Mist / cloudy,13.0,66,12.3,289,1767,2056
+2011-03-16,Winter,Wednesday,Working day,Mist / cloudy,15.0,78,13.6,321,1871,2192
+2011-03-17,Winter,Thursday,Working day,Clear,17.0,60,14.0,424,2320,2744
+2011-03-18,Winter,Friday,Working day,Clear,22.1,53,15.5,884,2355,3239
+2011-03-19,Winter,Saturday,Weekend,Clear,19.4,38,24.7,1424,1693,3117
+2011-03-20,Winter,Sunday,Weekend,Clear,13.6,47,13.9,1047,1424,2471
+2011-03-21,Spring,Monday,Working day,Mist / cloudy,17.6,74,19.3,401,1676,2077
+2011-03-22,Spring,Tuesday,Working day,Clear,18.1,62,15.1,460,2243,2703
+2011-03-23,Spring,Wednesday,Working day,Mist / cloudy,14.2,84,15.7,203,1918,2121
+2011-03-24,Spring,Thursday,Working day,Mist / cloudy,11.7,81,16.3,166,1699,1865
+2011-03-25,Spring,Friday,Working day,Clear,10.8,50,15.5,300,1910,2210
+2011-03-26,Spring,Saturday,Weekend,Clear,10.9,39,14.0,981,1515,2496
+2011-03-27,Spring,Sunday,Weekend,Mist / cloudy,10.4,49,12.3,472,1221,1693
+2011-03-28,Spring,Monday,Working day,Clear,10.8,30,14.2,222,1806,2028
+2011-03-29,Spring,Tuesday,Working day,Clear,12.4,31,15.2,317,2108,2425
+2011-03-30,Spring,Wednesday,Working day,Mist / cloudy,12.3,65,11.6,168,1368,1536
+2011-03-31,Spring,Thursday,Working day,Light rain / snow,11.0,92,14.6,179,1506,1685
+2011-04-01,Spring,Friday,Working day,Mist / cloudy,12.3,69,17.3,307,1920,2227
+2011-04-02,Spring,Saturday,Weekend,Mist / cloudy,12.9,65,13.2,898,1354,2252
+2011-04-03,Spring,Sunday,Weekend,Clear,15.5,48,12.2,1651,1598,3249
+2011-04-04,Spring,Monday,Working day,Clear,23.5,43,25.8,734,2381,3115
+2011-04-05,Spring,Tuesday,Working day,Mist / cloudy,17.0,64,26.0,167,1628,1795
+2011-04-06,Spring,Wednesday,Working day,Clear,16.0,47,17.6,413,2395,2808
+2011-04-07,Spring,Thursday,Working day,Clear,17.9,60,10.9,571,2570,3141
+2011-04-08,Spring,Friday,Working day,Mist / cloudy,13.8,84,15.2,172,1299,1471
+2011-04-09,Spring,Saturday,Weekend,Mist / cloudy,14.0,88,8.9,879,1576,2455
+2011-04-10,Spring,Sunday,Weekend,Mist / cloudy,17.5,86,9.8,1188,1707,2895
+2011-04-11,Spring,Monday,Working day,Mist / cloudy,24.4,72,21.7,855,2493,3348
+2011-04-12,Spring,Tuesday,Working day,Mist / cloudy,20.6,74,18.4,257,1777,2034
+2011-04-13,Spring,Wednesday,Working day,Mist / cloudy,16.9,82,16.8,209,1953,2162
+2011-04-14,Spring,Thursday,Working day,Clear,19.2,54,7.4,529,2738,3267
+2011-04-15,Spring,Friday,Holiday,Clear,18.3,67,15.2,642,2484,3126
+2011-04-16,Spring,Saturday,Weekend,Light rain / snow,17.7,89,22.8,121,674,795
+2011-04-17,Spring,Sunday,Weekend,Clear,18.7,48,20.3,1558,2186,3744
+2011-04-18,Spring,Monday,Working day,Clear,21.0,54,11.0,669,2760,3429
+2011-04-19,Spring,Tuesday,Working day,Mist / cloudy,20.7,67,10.6,409,2795,3204
+2011-04-20,Spring,Wednesday,Working day,Clear,24.4,61,16.2,613,3331,3944
+2011-04-21,Spring,Thursday,Working day,Clear,18.8,41,21.8,745,3444,4189
+2011-04-22,Spring,Friday,Working day,Mist / cloudy,13.8,73,14.7,177,1506,1683
+2011-04-23,Spring,Saturday,Weekend,Mist / cloudy,18.9,89,15.5,1462,2574,4036
+2011-04-24,Spring,Sunday,Weekend,Mist / cloudy,23.8,81,12.9,1710,2481,4191
+2011-04-25,Spring,Monday,Working day,Clear,24.9,78,12.4,773,3300,4073
+2011-04-26,Spring,Tuesday,Working day,Clear,25.9,73,21.9,678,3722,4400
+2011-04-27,Spring,Wednesday,Working day,Mist / cloudy,25.4,84,20.9,547,3325,3872
+2011-04-28,Spring,Thursday,Working day,Mist / cloudy,25.3,70,21.5,569,3489,4058
+2011-04-29,Spring,Friday,Working day,Clear,20.9,46,16.1,878,3717,4595
+2011-04-30,Spring,Saturday,Weekend,Clear,19.4,50,15.8,1965,3347,5312
+2011-05-01,Spring,Sunday,Weekend,Mist / cloudy,18.5,76,7.1,1138,2213,3351
+2011-05-02,Spring,Monday,Working day,Mist / cloudy,22.5,73,12.3,847,3554,4401
+2011-05-03,Spring,Tuesday,Working day,Mist / cloudy,25.3,70,23.0,603,3848,4451
+2011-05-04,Spring,Wednesday,Working day,Mist / cloudy,17.0,74,22.0,255,2378,2633
+2011-05-05,Spring,Thursday,Working day,Clear,18.8,44,19.8,614,3819,4433
+2011-05-06,Spring,Friday,Working day,Clear,19.6,59,15.3,894,3714,4608
+2011-05-07,Spring,Saturday,Weekend,Clear,21.3,54,10.8,1612,3102,4714
+2011-05-08,Spring,Sunday,Weekend,Clear,21.7,63,5.0,1401,2932,4333
+2011-05-09,Spring,Monday,Working day,Clear,21.8,59,11.8,664,3698,4362
+2011-05-10,Spring,Tuesday,Working day,Clear,21.8,49,7.7,694,4109,4803
+2011-05-11,Spring,Wednesday,Working day,Clear,22.2,63,8.1,550,3632,4182
+2011-05-12,Spring,Thursday,Working day,Clear,21.9,75,12.7,695,4169,4864
+2011-05-13,Spring,Friday,Working day,Mist / cloudy,21.0,86,12.0,692,3413,4105
+2011-05-14,Spring,Saturday,Weekend,Mist / cloudy,21.4,92,9.0,902,2507,3409
+2011-05-15,Spring,Sunday,Weekend,Mist / cloudy,23.1,87,10.2,1582,2971,4553
+2011-05-16,Spring,Monday,Working day,Clear,23.7,79,8.5,773,3185,3958
+2011-05-17,Spring,Tuesday,Working day,Mist / cloudy,23.0,84,18.6,678,3445,4123
+2011-05-18,Spring,Wednesday,Working day,Mist / cloudy,22.6,87,13.5,536,3319,3855
+2011-05-19,Spring,Thursday,Working day,Mist / cloudy,21.8,83,7.3,735,3840,4575
+2011-05-20,Spring,Friday,Working day,Clear,22.0,72,8.4,909,4008,4917
+2011-05-21,Spring,Saturday,Weekend,Clear,24.7,63,8.1,2258,3547,5805
+2011-05-22,Spring,Sunday,Weekend,Clear,24.8,75,9.9,1576,3084,4660
+2011-05-23,Spring,Monday,Working day,Mist / cloudy,25.9,81,15.7,836,3438,4274
+2011-05-24,Spring,Tuesday,Working day,Mist / cloudy,27.1,74,13.9,659,3833,4492
+2011-05-25,Spring,Wednesday,Working day,Clear,27.1,70,10.3,740,4238,4978
+2011-05-26,Spring,Thursday,Working day,Clear,29.0,68,13.4,758,3919,4677
+2011-05-27,Spring,Friday,Working day,Clear,27.9,65,16.1,871,3808,4679
+2011-05-28,Spring,Saturday,Weekend,Clear,26.9,73,15.4,2001,2757,4758
+2011-05-29,Spring,Sunday,Weekend,Clear,27.4,82,14.3,2355,2433,4788
+2011-05-30,Spring,Monday,Holiday,Clear,30.1,69,8.8,1549,2549,4098
+2011-05-31,Spring,Tuesday,Working day,Clear,31.8,64,7.5,673,3309,3982
+2011-06-01,Spring,Wednesday,Working day,Mist / cloudy,31.3,68,13.9,513,3461,3974
+2011-06-02,Spring,Thursday,Working day,Clear,29.3,31,19.6,736,4232,4968
+2011-06-03,Spring,Friday,Working day,Clear,25.4,35,17.0,898,4414,5312
+2011-06-04,Spring,Saturday,Weekend,Clear,26.0,46,8.3,1869,3473,5342
+2011-06-05,Spring,Sunday,Weekend,Mist / cloudy,26.6,65,9.3,1685,3221,4906
+2011-06-06,Spring,Monday,Working day,Clear,27.8,60,8.2,673,3875,4548
+2011-06-07,Spring,Tuesday,Working day,Clear,29.0,60,12.6,763,4070,4833
+2011-06-08,Spring,Wednesday,Working day,Clear,31.8,62,9.2,676,3725,4401
+2011-06-09,Spring,Thursday,Working day,Mist / cloudy,33.1,57,10.0,563,3352,3915
+2011-06-10,Spring,Friday,Working day,Clear,31.0,61,9.4,815,3771,4586
+2011-06-11,Spring,Saturday,Weekend,Clear,29.7,65,10.4,1729,3237,4966
+2011-06-12,Spring,Sunday,Weekend,Clear,28.4,75,11.0,1467,2993,4460
+2011-06-13,Spring,Monday,Working day,Clear,26.0,49,20.5,863,4157,5020
+2011-06-14,Spring,Tuesday,Working day,Clear,24.8,51,18.0,727,4164,4891
+2011-06-15,Spring,Wednesday,Working day,Clear,25.7,47,11.3,769,4411,5180
+2011-06-16,Spring,Thursday,Working day,Mist / cloudy,25.8,69,13.8,545,3222,3767
+2011-06-17,Spring,Friday,Working day,Clear,26.6,74,9.6,863,3981,4844
+2011-06-18,Spring,Saturday,Weekend,Clear,28.6,67,8.0,1807,3312,5119
+2011-06-19,Spring,Sunday,Weekend,Mist / cloudy,28.7,67,6.8,1639,3105,4744
+2011-06-20,Spring,Monday,Working day,Mist / cloudy,26.0,75,10.4,699,3311,4010
+2011-06-21,Summer,Tuesday,Working day,Mist / cloudy,27.9,77,11.5,774,4061,4835
+2011-06-22,Summer,Wednesday,Working day,Clear,30.1,71,11.5,661,3846,4507
+2011-06-23,Summer,Thursday,Working day,Mist / cloudy,29.9,70,16.0,746,4044,4790
+2011-06-24,Summer,Friday,Working day,Clear,29.7,57,14.9,969,4022,4991
+2011-06-25,Summer,Saturday,Weekend,Clear,28.5,48,14.0,1782,3420,5202
+2011-06-26,Summer,Sunday,Weekend,Clear,27.9,51,6.3,1920,3385,5305
+2011-06-27,Summer,Monday,Working day,Mist / cloudy,28.0,66,7.2,854,3854,4708
+2011-06-28,Summer,Tuesday,Working day,Clear,30.5,63,9.7,732,3916,4648
+2011-06-29,Summer,Wednesday,Working day,Clear,29.9,50,17.5,848,4377,5225
+2011-06-30,Summer,Thursday,Working day,Clear,28.6,43,12.4,1027,4488,5515
+2011-07-01,Summer,Friday,Working day,Clear,29.6,40,6.9,1246,4116,5362
+2011-07-02,Summer,Saturday,Weekend,Clear,30.3,44,7.7,2204,2915,5119
+2011-07-03,Summer,Sunday,Weekend,Mist / cloudy,29.4,68,15.3,2282,2367,4649
+2011-07-04,Summer,Monday,Holiday,Mist / cloudy,29.8,64,5.5,3065,2978,6043
+2011-07-05,Summer,Tuesday,Working day,Clear,30.6,59,8.5,1031,3634,4665
+2011-07-06,Summer,Wednesday,Working day,Clear,29.5,74,10.0,784,3845,4629
+2011-07-07,Summer,Thursday,Working day,Clear,30.8,65,10.7,754,3838,4592
+2011-07-08,Summer,Friday,Working day,Mist / cloudy,29.1,76,15.1,692,3348,4040
+2011-07-09,Summer,Saturday,Weekend,Clear,30.1,61,11.3,1988,3348,5336
+2011-07-10,Summer,Sunday,Weekend,Clear,30.6,58,12.3,1743,3138,4881
+2011-07-11,Summer,Monday,Working day,Clear,31.3,64,18.9,723,3363,4086
+2011-07-12,Summer,Tuesday,Working day,Clear,32.6,56,13.4,662,3596,4258
+2011-07-13,Summer,Wednesday,Working day,Clear,30.6,63,9.8,748,3594,4342
+2011-07-14,Summer,Thursday,Working day,Clear,27.9,48,16.1,888,4196,5084
+2011-07-15,Summer,Friday,Working day,Clear,27.2,59,12.2,1318,4220,5538
+2011-07-16,Summer,Saturday,Weekend,Clear,28.2,59,14.0,2418,3505,5923
+2011-07-17,Summer,Sunday,Weekend,Clear,29.5,60,16.4,2006,3296,5302
+2011-07-18,Summer,Monday,Working day,Clear,30.6,65,14.5,841,3617,4458
+2011-07-19,Summer,Tuesday,Working day,Clear,31.8,65,8.8,752,3789,4541
+2011-07-20,Summer,Wednesday,Working day,Clear,31.5,71,7.6,644,3688,4332
+2011-07-21,Summer,Thursday,Working day,Mist / cloudy,33.4,69,14.9,632,3152,3784
+2011-07-22,Summer,Friday,Working day,Clear,34.8,58,8.9,562,2825,3387
+2011-07-23,Summer,Saturday,Weekend,Clear,34.8,50,8.8,987,2298,3285
+2011-07-24,Summer,Sunday,Weekend,Clear,34.0,55,11.3,1050,2556,3606
+2011-07-25,Summer,Monday,Working day,Clear,30.5,76,6.1,568,3272,3840
+2011-07-26,Summer,Tuesday,Working day,Clear,31.6,54,13.4,750,3840,4590
+2011-07-27,Summer,Wednesday,Working day,Clear,31.8,40,12.3,755,3901,4656
+2011-07-28,Summer,Thursday,Working day,Clear,31.9,58,12.0,606,3784,4390
+2011-07-29,Summer,Friday,Working day,Clear,34.4,54,11.7,670,3176,3846
+2011-07-30,Summer,Saturday,Weekend,Clear,33.0,47,11.3,1559,2916,4475
+2011-07-31,Summer,Sunday,Weekend,Clear,33.0,48,11.0,1524,2778,4302
+2011-08-01,Summer,Monday,Working day,Clear,31.6,55,10.5,729,3537,4266
+2011-08-02,Summer,Tuesday,Working day,Clear,32.1,49,13.8,801,4044,4845
+2011-08-03,Summer,Wednesday,Working day,Mist / cloudy,30.0,66,9.1,467,3107,3574
+2011-08-04,Summer,Thursday,Working day,Mist / cloudy,29.1,76,13.2,799,3777,4576
+2011-08-05,Summer,Friday,Working day,Clear,29.1,63,12.4,1023,3843,4866
+2011-08-06,Summer,Saturday,Weekend,Mist / cloudy,29.4,76,15.3,1521,2773,4294
+2011-08-07,Summer,Sunday,Weekend,Clear,30.4,75,13.5,1298,2487,3785
+2011-08-08,Summer,Monday,Working day,Clear,31.4,59,12.9,846,3480,4326
+2011-08-09,Summer,Tuesday,Working day,Clear,31.8,57,10.1,907,3695,4602
+2011-08-10,Summer,Wednesday,Working day,Clear,31.4,42,13.4,884,3896,4780
+2011-08-11,Summer,Thursday,Working day,Clear,29.4,42,11.0,812,3980,4792
+2011-08-12,Summer,Friday,Working day,Clear,29.0,42,8.4,1051,3854,4905
+2011-08-13,Summer,Saturday,Weekend,Mist / cloudy,28.1,73,14.2,1504,2646,4150
+2011-08-14,Summer,Sunday,Weekend,Mist / cloudy,27.7,82,14.9,1338,2482,3820
+2011-08-15,Summer,Monday,Working day,Clear,27.3,71,14.0,775,3563,4338
+2011-08-16,Summer,Tuesday,Working day,Clear,28.7,58,15.8,721,4004,4725
+2011-08-17,Summer,Wednesday,Working day,Clear,29.7,58,9.6,668,4026,4694
+2011-08-18,Summer,Thursday,Working day,Clear,29.2,65,15.6,639,3166,3805
+2011-08-19,Summer,Friday,Working day,Mist / cloudy,28.1,72,9.3,797,3356,4153
+2011-08-20,Summer,Saturday,Weekend,Clear,28.6,67,7.0,1914,3277,5191
+2011-08-21,Summer,Sunday,Weekend,Clear,29.1,77,16.7,1249,2624,3873
+2011-08-22,Summer,Monday,Working day,Clear,28.4,47,18.5,833,3925,4758
+2011-08-23,Summer,Tuesday,Working day,Clear,26.3,46,9.8,1281,4614,5895
+2011-08-24,Summer,Wednesday,Working day,Clear,27.6,61,17.0,949,4181,5130
+2011-08-25,Summer,Thursday,Working day,Mist / cloudy,28.1,77,14.1,435,3107,3542
+2011-08-26,Summer,Friday,Working day,Clear,28.7,76,5.6,768,3893,4661
+2011-08-27,Summer,Saturday,Weekend,Mist / cloudy,27.9,85,25.2,226,889,1115
+2011-08-28,Summer,Sunday,Weekend,Clear,29.0,56,20.4,1415,2919,4334
+2011-08-29,Summer,Monday,Working day,Clear,26.1,55,10.7,729,3905,4634
+2011-08-30,Summer,Tuesday,Working day,Clear,26.2,55,8.4,775,4429,5204
+2011-08-31,Summer,Wednesday,Working day,Clear,26.9,60,5.6,688,4370,5058
+2011-09-01,Summer,Thursday,Working day,Clear,26.9,64,9.5,783,4332,5115
+2011-09-02,Summer,Friday,Working day,Mist / cloudy,26.4,73,9.4,875,3852,4727
+2011-09-03,Summer,Saturday,Weekend,Clear,27.4,72,12.4,1935,2549,4484
+2011-09-04,Summer,Sunday,Weekend,Clear,29.1,74,13.8,2521,2419,4940
+2011-09-05,Summer,Monday,Holiday,Mist / cloudy,27.6,79,14.3,1236,2115,3351
+2011-09-06,Summer,Tuesday,Working day,Light rain / snow,22.1,89,23.0,204,2506,2710
+2011-09-07,Summer,Wednesday,Working day,Light rain / snow,24.6,92,6.5,118,1878,1996
+2011-09-08,Summer,Thursday,Working day,Light rain / snow,26.0,94,12.9,153,1689,1842
+2011-09-09,Summer,Friday,Working day,Mist / cloudy,26.7,90,8.3,417,3127,3544
+2011-09-10,Summer,Saturday,Weekend,Clear,27.1,75,10.3,1750,3595,5345
+2011-09-11,Summer,Sunday,Weekend,Clear,26.8,71,7.7,1633,3413,5046
+2011-09-12,Summer,Monday,Working day,Clear,26.4,69,6.0,690,4023,4713
+2011-09-13,Summer,Tuesday,Working day,Clear,26.7,71,9.5,701,4062,4763
+2011-09-14,Summer,Wednesday,Working day,Clear,27.6,70,11.2,647,4138,4785
+2011-09-15,Summer,Thursday,Working day,Mist / cloudy,23.7,71,18.2,428,3231,3659
+2011-09-16,Summer,Friday,Working day,Mist / cloudy,19.2,59,11.0,742,4018,4760
+2011-09-17,Summer,Saturday,Weekend,Mist / cloudy,20.2,72,12.7,1434,3077,4511
+2011-09-18,Summer,Sunday,Weekend,Clear,20.8,70,12.0,1353,2921,4274
+2011-09-19,Summer,Monday,Working day,Mist / cloudy,22.5,69,10.2,691,3848,4539
+2011-09-20,Summer,Tuesday,Working day,Mist / cloudy,23.0,88,9.0,438,3203,3641
+2011-09-21,Summer,Wednesday,Working day,Mist / cloudy,24.4,90,6.5,539,3813,4352
+2011-09-22,Summer,Thursday,Working day,Mist / cloudy,25.8,90,8.6,555,4240,4795
+2011-09-23,Fall,Friday,Working day,Mist / cloudy,25.0,97,5.3,258,2137,2395
+2011-09-24,Fall,Saturday,Weekend,Mist / cloudy,24.9,86,5.3,1776,3647,5423
+2011-09-25,Fall,Sunday,Weekend,Mist / cloudy,26.0,85,3.4,1544,3466,5010
+2011-09-26,Fall,Monday,Working day,Mist / cloudy,26.6,85,7.4,684,3946,4630
+2011-09-27,Fall,Tuesday,Working day,Mist / cloudy,26.1,89,7.9,477,3643,4120
+2011-09-28,Fall,Wednesday,Working day,Mist / cloudy,26.0,85,10.0,480,3427,3907
+2011-09-29,Fall,Thursday,Working day,Clear,25.3,70,11.6,653,4186,4839
+2011-09-30,Fall,Friday,Working day,Clear,23.1,65,13.8,830,4372,5202
+2011-10-01,Fall,Saturday,Weekend,Mist / cloudy,16.8,75,19.6,480,1949,2429
+2011-10-02,Fall,Sunday,Weekend,Mist / cloudy,14.6,79,14.9,616,2302,2918
+2011-10-03,Fall,Monday,Working day,Mist / cloudy,15.8,76,5.6,330,3240,3570
+2011-10-04,Fall,Tuesday,Working day,Clear,19.9,71,13.8,486,3970,4456
+2011-10-05,Fall,Wednesday,Working day,Clear,22.1,65,11.9,559,4267,4826
+2011-10-06,Fall,Thursday,Working day,Clear,20.3,62,9.0,639,4126,4765
+2011-10-07,Fall,Friday,Working day,Clear,20.9,68,1.5,949,4036,4985
+2011-10-08,Fall,Saturday,Weekend,Clear,21.4,70,3.0,2235,3174,5409
+2011-10-09,Fall,Sunday,Weekend,Clear,22.2,73,4.3,2397,3114,5511
+2011-10-10,Fall,Monday,Holiday,Clear,23.4,73,2.8,1514,3603,5117
+2011-10-11,Fall,Tuesday,Working day,Mist / cloudy,23.2,81,9.6,667,3896,4563
+2011-10-12,Fall,Wednesday,Working day,Light rain / snow,22.3,91,16.6,217,2199,2416
+2011-10-13,Fall,Thursday,Working day,Mist / cloudy,24.2,90,9.5,290,2623,2913
+2011-10-14,Fall,Friday,Working day,Mist / cloudy,22.6,72,15.0,529,3115,3644
+2011-10-15,Fall,Saturday,Weekend,Clear,20.8,48,17.3,1899,3318,5217
+2011-10-16,Fall,Sunday,Weekend,Clear,21.0,49,18.9,1748,3293,5041
+2011-10-17,Fall,Monday,Working day,Clear,21.9,58,11.8,713,3857,4570
+2011-10-18,Fall,Tuesday,Working day,Mist / cloudy,21.8,70,7.4,637,4111,4748
+2011-10-19,Fall,Wednesday,Working day,Light rain / snow,22.2,90,16.3,254,2170,2424
+2011-10-20,Fall,Thursday,Working day,Clear,19.5,64,28.3,471,3724,4195
+2011-10-21,Fall,Friday,Working day,Clear,17.5,57,14.8,676,3628,4304
+2011-10-22,Fall,Saturday,Weekend,Clear,17.3,63,6.2,1499,2809,4308
+2011-10-23,Fall,Sunday,Weekend,Clear,17.3,74,6.7,1619,2762,4381
+2011-10-24,Fall,Monday,Working day,Clear,19.0,77,8.0,699,3488,4187
+2011-10-25,Fall,Tuesday,Working day,Clear,19.3,62,11.2,695,3992,4687
+2011-10-26,Fall,Wednesday,Working day,Mist / cloudy,19.9,72,10.0,404,3490,3894
+2011-10-27,Fall,Thursday,Working day,Mist / cloudy,19.3,81,13.3,240,2419,2659
+2011-10-28,Fall,Friday,Working day,Mist / cloudy,13.6,59,15.4,456,3291,3747
+2011-10-29,Fall,Saturday,Weekend,Light rain / snow,10.4,88,23.5,57,570,627
+2011-10-30,Fall,Sunday,Weekend,Clear,13.1,62,11.8,885,2446,3331
+2011-10-31,Fall,Monday,Working day,Clear,13.9,70,7.1,362,3307,3669
+2011-11-01,Fall,Tuesday,Working day,Clear,16.4,68,9.1,410,3658,4068
+2011-11-02,Fall,Wednesday,Working day,Clear,15.5,72,5.5,370,3816,4186
+2011-11-03,Fall,Thursday,Working day,Clear,16.7,70,9.2,318,3656,3974
+2011-11-04,Fall,Friday,Working day,Mist / cloudy,16.5,62,18.2,470,3576,4046
+2011-11-05,Fall,Saturday,Weekend,Clear,13.4,52,12.7,1156,2770,3926
+2011-11-06,Fall,Sunday,Weekend,Clear,14.3,73,6.2,952,2697,3649
+2011-11-07,Fall,Monday,Working day,Clear,16.2,76,3.8,373,3662,4035
+2011-11-08,Fall,Tuesday,Working day,Clear,16.7,72,4.6,376,3829,4205
+2011-11-09,Fall,Wednesday,Working day,Clear,16.4,76,4.2,305,3804,4109
+2011-11-10,Fall,Thursday,Working day,Mist / cloudy,15.6,81,12.7,190,2743,2933
+2011-11-11,Fall,Friday,Holiday,Clear,13.3,45,21.1,440,2928,3368
+2011-11-12,Fall,Saturday,Weekend,Clear,14.6,55,14.2,1275,2792,4067
+2011-11-13,Fall,Sunday,Weekend,Clear,18.1,46,18.9,1004,2713,3717
+2011-11-14,Fall,Monday,Working day,Clear,21.7,59,20.5,595,3891,4486
+2011-11-15,Fall,Tuesday,Working day,Mist / cloudy,21.7,69,13.4,449,3746,4195
+2011-11-16,Fall,Wednesday,Working day,Light rain / snow,18.7,93,9.2,145,1672,1817
+2011-11-17,Fall,Thursday,Working day,Mist / cloudy,14.0,58,20.5,139,2914,3053
+2011-11-18,Fall,Friday,Working day,Clear,11.2,41,11.3,245,3147,3392
+2011-11-19,Fall,Saturday,Weekend,Clear,13.5,50,15.0,943,2720,3663
+2011-11-20,Fall,Sunday,Weekend,Mist / cloudy,19.0,68,12.5,787,2733,3520
+2011-11-21,Fall,Monday,Working day,Light rain / snow,18.3,91,9.2,220,2545,2765
+2011-11-22,Fall,Tuesday,Working day,Light rain / snow,17.1,96,8.0,69,1538,1607
+2011-11-23,Fall,Wednesday,Working day,Mist / cloudy,18.1,76,22.5,112,2454,2566
+2011-11-24,Fall,Thursday,Holiday,Clear,15.3,55,11.2,560,935,1495
+2011-11-25,Fall,Friday,Working day,Clear,15.4,64,6.6,1095,1697,2792
+2011-11-26,Fall,Saturday,Weekend,Clear,15.4,68,4.6,1249,1819,3068
+2011-11-27,Fall,Sunday,Weekend,Clear,18.8,70,14.0,810,2261,3071
+2011-11-28,Fall,Monday,Working day,Clear,20.6,74,9.5,253,3614,3867
+2011-11-29,Fall,Tuesday,Working day,Mist / cloudy,18.8,83,17.3,96,2818,2914
+2011-11-30,Fall,Wednesday,Working day,Clear,13.3,61,18.2,188,3425,3613
+2011-12-01,Fall,Thursday,Working day,Clear,12.8,52,14.8,182,3545,3727
+2011-12-02,Fall,Friday,Working day,Clear,12.9,63,6.8,268,3672,3940
+2011-12-03,Fall,Saturday,Weekend,Clear,12.3,61,6.4,706,2908,3614
+2011-12-04,Fall,Sunday,Weekend,Clear,13.6,78,5.6,634,2851,3485
+2011-12-05,Fall,Monday,Working day,Mist / cloudy,15.8,83,4.2,233,3578,3811
+2011-12-06,Fall,Tuesday,Working day,Light rain / snow,19.0,95,15.6,126,2468,2594
+2011-12-07,Fall,Wednesday,Working day,Light rain / snow,16.8,97,17.8,50,655,705
+2011-12-08,Fall,Thursday,Working day,Clear,10.9,58,16.1,150,3172,3322
+2011-12-09,Fall,Friday,Working day,Clear,11.9,70,5.5,261,3359,3620
+2011-12-10,Fall,Saturday,Weekend,Clear,11.3,51,15.6,502,2688,3190
+2011-12-11,Fall,Sunday,Weekend,Clear,9.1,49,4.5,377,2366,2743
+2011-12-12,Fall,Monday,Working day,Clear,9.8,67,4.3,143,3167,3310
+2011-12-13,Fall,Tuesday,Working day,Clear,11.6,59,9.4,155,3368,3523
+2011-12-14,Fall,Wednesday,Working day,Mist / cloudy,13.0,66,4.1,178,3562,3740
+2011-12-15,Fall,Thursday,Working day,Mist / cloudy,17.3,63,18.0,181,3528,3709
+2011-12-16,Fall,Friday,Working day,Mist / cloudy,15.4,50,17.5,178,3399,3577
+2011-12-17,Fall,Saturday,Weekend,Mist / cloudy,10.6,56,16.3,275,2464,2739
+2011-12-18,Fall,Sunday,Weekend,Clear,9.8,59,11.4,220,2211,2431
+2011-12-19,Fall,Monday,Working day,Clear,11.3,64,11.6,260,3143,3403
+2011-12-20,Fall,Tuesday,Working day,Mist / cloudy,15.8,60,4.1,216,3534,3750
+2011-12-21,Winter,Wednesday,Working day,Mist / cloudy,17.6,86,14.8,107,2553,2660
+2011-12-22,Winter,Thursday,Working day,Mist / cloudy,17.4,76,3.2,227,2841,3068
+2011-12-23,Winter,Friday,Working day,Clear,15.3,69,18.4,163,2046,2209
+2011-12-24,Winter,Saturday,Weekend,Clear,12.4,54,12.8,155,856,1011
+2011-12-25,Winter,Sunday,Weekend,Clear,11.3,68,10.4,303,451,754
+2011-12-26,Winter,Monday,Holiday,Clear,13.2,51,16.0,430,887,1317
+2011-12-27,Winter,Tuesday,Working day,Mist / cloudy,13.3,76,12.6,103,1059,1162
+2011-12-28,Winter,Wednesday,Working day,Clear,12.3,50,19.7,255,2047,2302
+2011-12-29,Winter,Thursday,Working day,Clear,10.2,57,8.0,254,2169,2423
+2011-12-30,Winter,Friday,Working day,Clear,12.8,64,9.0,491,2508,2999
+2011-12-31,Winter,Saturday,Weekend,Clear,16.8,62,14.8,665,1820,2485
+2012-01-01,Winter,Sunday,Weekend,Clear,15.2,69,12.9,686,1608,2294
+2012-01-02,Winter,Monday,Holiday,Clear,11.2,38,22.1,244,1707,1951
+2012-01-03,Winter,Tuesday,Working day,Clear,6.1,44,24.5,89,2147,2236
+2012-01-04,Winter,Wednesday,Working day,Mist / cloudy,4.4,41,12.4,95,2273,2368
+2012-01-05,Winter,Thursday,Working day,Clear,10.9,52,8.7,140,3132,3272
+2012-01-06,Winter,Friday,Working day,Clear,13.7,54,11.2,307,3791,4098
+2012-01-07,Winter,Saturday,Weekend,Clear,16.1,53,11.7,1070,3451,4521
+2012-01-08,Winter,Sunday,Weekend,Clear,13.8,47,12.8,599,2826,3425
+2012-01-09,Winter,Monday,Working day,Mist / cloudy,9.2,70,6.6,106,2270,2376
+2012-01-10,Winter,Tuesday,Working day,Clear,12.7,65,12.6,173,3425,3598
+2012-01-11,Winter,Wednesday,Working day,Mist / cloudy,11.2,85,8.8,92,2085,2177
+2012-01-12,Winter,Thursday,Working day,Mist / cloudy,15.7,80,12.1,269,3828,4097
+2012-01-13,Winter,Friday,Working day,Clear,11.2,51,25.3,174,3040,3214
+2012-01-14,Winter,Saturday,Weekend,Clear,7.4,46,12.5,333,2160,2493
+2012-01-15,Winter,Sunday,Weekend,Clear,6.8,42,16.8,284,2027,2311
+2012-01-16,Winter,Monday,Holiday,Clear,7.8,52,15.5,217,2081,2298
+2012-01-17,Winter,Tuesday,Working day,Mist / cloudy,15.3,72,23.4,127,2808,2935
+2012-01-18,Winter,Wednesday,Working day,Clear,12.4,44,27.8,109,3267,3376
+2012-01-19,Winter,Thursday,Working day,Clear,7.8,50,14.8,130,3162,3292
+2012-01-20,Winter,Friday,Working day,Mist / cloudy,8.9,45,13.6,115,3048,3163
+2012-01-21,Winter,Saturday,Weekend,Mist / cloudy,7.1,83,14.9,67,1234,1301
+2012-01-22,Winter,Sunday,Weekend,Mist / cloudy,6.7,80,13.4,196,1781,1977
+2012-01-23,Winter,Monday,Working day,Mist / cloudy,9.0,91,7.4,145,2287,2432
+2012-01-24,Winter,Tuesday,Working day,Clear,14.0,84,8.3,439,3900,4339
+2012-01-25,Winter,Wednesday,Working day,Clear,12.1,64,10.8,467,3803,4270
+2012-01-26,Winter,Thursday,Working day,Mist / cloudy,14.0,77,4.9,244,3831,4075
+2012-01-27,Winter,Friday,Working day,Mist / cloudy,17.4,74,23.0,269,3187,3456
+2012-01-28,Winter,Saturday,Weekend,Clear,12.9,54,14.1,775,3248,4023
+2012-01-29,Winter,Sunday,Weekend,Clear,11.6,31,16.1,558,2685,3243
+2012-01-30,Winter,Monday,Working day,Clear,11.0,40,14.5,126,3498,3624
+2012-01-31,Winter,Tuesday,Working day,Clear,16.0,42,17.5,324,4185,4509
+2012-02-01,Winter,Wednesday,Working day,Clear,19.2,51,12.7,304,4275,4579
+2012-02-02,Winter,Thursday,Working day,Mist / cloudy,16.4,67,12.5,190,3571,3761
+2012-02-03,Winter,Friday,Working day,Clear,12.8,53,12.0,310,3841,4151
+2012-02-04,Winter,Saturday,Weekend,Mist / cloudy,10.8,78,8.2,384,2448,2832
+2012-02-05,Winter,Sunday,Weekend,Mist / cloudy,10.9,69,11.8,318,2629,2947
+2012-02-06,Winter,Monday,Working day,Clear,11.6,62,10.3,206,3578,3784
+2012-02-07,Winter,Tuesday,Working day,Clear,14.5,50,9.9,199,4176,4375
+2012-02-08,Winter,Wednesday,Working day,Mist / cloudy,10.5,72,9.0,109,2693,2802
+2012-02-09,Winter,Thursday,Working day,Clear,10.9,56,13.0,163,3667,3830
+2012-02-10,Winter,Friday,Working day,Mist / cloudy,11.5,54,7.8,227,3604,3831
+2012-02-11,Winter,Saturday,Weekend,Light rain / snow,9.2,73,19.4,192,1977,2169
+2012-02-12,Winter,Sunday,Weekend,Clear,5.2,46,27.4,73,1456,1529
+2012-02-13,Winter,Monday,Working day,Clear,9.1,41,11.2,94,3328,3422
+2012-02-14,Winter,Tuesday,Working day,Mist / cloudy,13.1,51,9.5,135,3787,3922
+2012-02-15,Winter,Wednesday,Working day,Clear,14.3,53,12.2,141,4028,4169
+2012-02-16,Winter,Thursday,Working day,Mist / cloudy,13.0,75,6.1,74,2931,3005
+2012-02-17,Winter,Friday,Working day,Clear,14.1,63,13.8,349,3805,4154
+2012-02-18,Winter,Saturday,Weekend,Clear,14.2,53,12.8,1435,2883,4318
+2012-02-19,Winter,Sunday,Weekend,Mist / cloudy,11.5,52,17.0,618,2071,2689
+2012-02-20,Winter,Monday,Holiday,Clear,11.5,51,15.3,502,2627,3129
+2012-02-21,Winter,Tuesday,Working day,Clear,11.8,59,13.8,163,3614,3777
+2012-02-22,Winter,Wednesday,Working day,Clear,16.2,57,15.7,394,4379,4773
+2012-02-23,Winter,Thursday,Working day,Clear,18.6,55,12.8,516,4546,5062
+2012-02-24,Winter,Friday,Working day,Mist / cloudy,16.7,74,15.9,246,3241,3487
+2012-02-25,Winter,Saturday,Weekend,Clear,11.9,40,28.3,317,2415,2732
+2012-02-26,Winter,Sunday,Weekend,Clear,11.4,41,13.8,515,2874,3389
+2012-02-27,Winter,Monday,Working day,Clear,15.0,49,18.0,253,4069,4322
+2012-02-28,Winter,Tuesday,Working day,Clear,14.7,40,13.0,229,4134,4363
+2012-02-29,Winter,Wednesday,Working day,Mist / cloudy,14.1,80,12.0,65,1769,1834
+2012-03-01,Winter,Thursday,Working day,Clear,19.9,62,15.2,325,4665,4990
+2012-03-02,Winter,Friday,Working day,Mist / cloudy,14.5,66,9.7,246,2948,3194
+2012-03-03,Winter,Saturday,Weekend,Mist / cloudy,17.0,62,10.8,956,3110,4066
+2012-03-04,Winter,Sunday,Weekend,Clear,13.4,40,22.4,710,2713,3423
+2012-03-05,Winter,Monday,Working day,Clear,10.0,51,15.3,203,3130,3333
+2012-03-06,Winter,Tuesday,Working day,Clear,10.6,46,13.5,221,3735,3956
+2012-03-07,Winter,Wednesday,Working day,Clear,16.6,51,23.2,432,4484,4916
+2012-03-08,Winter,Thursday,Working day,Clear,21.6,57,29.6,486,4896,5382
+2012-03-09,Winter,Friday,Working day,Mist / cloudy,16.8,41,27.8,447,4122,4569
+2012-03-10,Winter,Saturday,Weekend,Clear,11.8,35,15.1,968,3150,4118
+2012-03-11,Winter,Sunday,Weekend,Clear,14.8,48,14.9,1658,3253,4911
+2012-03-12,Winter,Monday,Working day,Clear,19.1,49,13.9,838,4460,5298
+2012-03-13,Winter,Tuesday,Working day,Clear,23.2,62,15.9,762,5085,5847
+2012-03-14,Winter,Wednesday,Working day,Clear,23.5,51,7.7,997,5315,6312
+2012-03-15,Winter,Thursday,Working day,Clear,22.9,58,10.0,1005,5187,6192
+2012-03-16,Winter,Friday,Working day,Mist / cloudy,17.9,84,7.6,548,3830,4378
+2012-03-17,Winter,Saturday,Weekend,Mist / cloudy,21.1,76,7.4,3155,4681,7836
+2012-03-18,Winter,Sunday,Weekend,Mist / cloudy,19.4,81,8.5,2207,3685,5892
+2012-03-19,Winter,Monday,Working day,Clear,22.3,73,10.9,982,5171,6153
+2012-03-20,Winter,Tuesday,Working day,Clear,23.0,81,8.1,1051,5042,6093
+2012-03-21,Spring,Wednesday,Working day,Mist / cloudy,21.8,82,6.0,1122,5108,6230
+2012-03-22,Spring,Thursday,Working day,Clear,22.7,83,7.9,1334,5537,6871
+2012-03-23,Spring,Friday,Working day,Mist / cloudy,24.7,69,7.8,2469,5893,8362
+2012-03-24,Spring,Saturday,Weekend,Mist / cloudy,20.6,89,12.9,1033,2339,3372
+2012-03-25,Spring,Sunday,Weekend,Mist / cloudy,17.9,88,14.8,1532,3464,4996
+2012-03-26,Spring,Monday,Working day,Clear,18.3,48,25.9,795,4763,5558
+2012-03-27,Spring,Tuesday,Working day,Clear,13.3,29,12.5,531,4571,5102
+2012-03-28,Spring,Wednesday,Working day,Clear,19.9,48,19.5,674,5024,5698
+2012-03-29,Spring,Thursday,Working day,Clear,20.3,44,21.4,834,5299,6133
+2012-03-30,Spring,Friday,Working day,Mist / cloudy,15.2,58,9.3,796,4663,5459
+2012-03-31,Spring,Saturday,Weekend,Mist / cloudy,17.4,74,16.8,2301,3934,6235
+2012-04-01,Spring,Sunday,Weekend,Mist / cloudy,17.5,68,11.5,2347,3694,6041
+2012-04-02,Spring,Monday,Working day,Clear,17.8,50,20.9,1208,4728,5936
+2012-04-03,Spring,Tuesday,Working day,Clear,19.1,40,6.7,1348,5424,6772
+2012-04-04,Spring,Wednesday,Working day,Clear,22.2,47,12.1,1058,5378,6436
+2012-04-05,Spring,Thursday,Working day,Clear,17.8,37,14.7,1192,5265,6457
+2012-04-06,Spring,Friday,Working day,Clear,16.5,38,20.1,1807,4653,6460
+2012-04-07,Spring,Saturday,Weekend,Clear,17.9,25,18.4,3252,3605,6857
+2012-04-08,Spring,Sunday,Weekend,Clear,20.5,28,15.6,2230,2939,5169
+2012-04-09,Spring,Monday,Working day,Clear,20.1,32,24.0,905,4680,5585
+2012-04-10,Spring,Tuesday,Working day,Clear,18.3,44,16.7,819,5099,5918
+2012-04-11,Spring,Wednesday,Working day,Clear,14.3,47,19.8,482,4380,4862
+2012-04-12,Spring,Thursday,Working day,Clear,16.3,47,19.5,663,4746,5409
+2012-04-13,Spring,Friday,Working day,Clear,18.1,41,10.4,1252,5146,6398
+2012-04-14,Spring,Saturday,Weekend,Clear,20.3,50,12.8,2795,4665,7460
+2012-04-15,Spring,Sunday,Weekend,Clear,24.9,51,15.1,2846,4286,7132
+2012-04-16,Spring,Monday,Holiday,Clear,27.2,56,19.1,1198,5172,6370
+2012-04-17,Spring,Tuesday,Working day,Clear,24.9,39,18.3,989,5702,6691
+2012-04-18,Spring,Wednesday,Working day,Mist / cloudy,19.0,57,11.3,347,4020,4367
+2012-04-19,Spring,Thursday,Working day,Clear,20.4,61,4.4,846,5719,6565
+2012-04-20,Spring,Friday,Working day,Clear,21.6,69,10.0,1340,5950,7290
+2012-04-21,Spring,Saturday,Weekend,Clear,23.4,68,19.0,2541,4083,6624
+2012-04-22,Spring,Sunday,Weekend,Light rain / snow,16.3,84,23.1,120,907,1027
+2012-04-23,Spring,Monday,Working day,Mist / cloudy,13.2,77,20.3,195,3019,3214
+2012-04-24,Spring,Tuesday,Working day,Clear,16.9,45,16.7,518,5115,5633
+2012-04-25,Spring,Wednesday,Working day,Clear,19.5,43,8.0,655,5541,6196
+2012-04-26,Spring,Thursday,Working day,Mist / cloudy,20.4,76,11.8,475,4551,5026
+2012-04-27,Spring,Friday,Working day,Clear,18.8,40,23.3,1014,5219,6233
+2012-04-28,Spring,Saturday,Weekend,Mist / cloudy,15.4,49,8.7,1120,3100,4220
+2012-04-29,Spring,Sunday,Weekend,Clear,18.8,59,7.8,2229,4075,6304
+2012-04-30,Spring,Monday,Working day,Mist / cloudy,19.0,57,11.5,665,4907,5572
+2012-05-01,Spring,Tuesday,Working day,Mist / cloudy,25.1,66,10.5,653,5087,5740
+2012-05-02,Spring,Wednesday,Working day,Clear,23.1,80,9.2,667,5502,6169
+2012-05-03,Spring,Thursday,Working day,Mist / cloudy,23.0,77,9.0,764,5657,6421
+2012-05-04,Spring,Friday,Working day,Clear,25.7,74,10.9,1069,5227,6296
+2012-05-05,Spring,Saturday,Weekend,Mist / cloudy,25.5,76,10.3,2496,4387,6883
+2012-05-06,Spring,Sunday,Weekend,Mist / cloudy,23.1,74,10.0,2135,4224,6359
+2012-05-07,Spring,Monday,Working day,Mist / cloudy,22.0,66,15.5,1008,5265,6273
+2012-05-08,Spring,Tuesday,Working day,Mist / cloudy,23.8,69,19.8,738,4990,5728
+2012-05-09,Spring,Wednesday,Working day,Mist / cloudy,23.6,74,14.5,620,4097,4717
+2012-05-10,Spring,Thursday,Working day,Clear,20.7,55,21.0,1026,5546,6572
+2012-05-11,Spring,Friday,Working day,Clear,21.9,36,15.9,1319,5711,7030
+2012-05-12,Spring,Saturday,Weekend,Clear,23.1,48,8.2,2622,4807,7429
+2012-05-13,Spring,Sunday,Weekend,Clear,25.1,58,15.1,2172,3946,6118
+2012-05-14,Spring,Monday,Working day,Mist / cloudy,23.5,79,14.3,342,2501,2843
+2012-05-15,Spring,Tuesday,Working day,Mist / cloudy,25.1,79,9.9,625,4490,5115
+2012-05-16,Spring,Wednesday,Working day,Clear,26.1,70,8.2,991,6433,7424
+2012-05-17,Spring,Thursday,Working day,Clear,24.3,52,15.4,1242,6142,7384
+2012-05-18,Spring,Friday,Working day,Clear,23.1,52,9.2,1521,6118,7639
+2012-05-19,Spring,Saturday,Weekend,Clear,24.6,46,5.6,3410,4884,8294
+2012-05-20,Spring,Sunday,Weekend,Clear,25.5,53,17.0,2704,4425,7129
+2012-05-21,Spring,Monday,Working day,Mist / cloudy,24.5,81,15.6,630,3729,4359
+2012-05-22,Spring,Tuesday,Working day,Mist / cloudy,25.2,77,7.9,819,5254,6073
+2012-05-23,Spring,Wednesday,Working day,Mist / cloudy,25.5,77,6.8,766,4494,5260
+2012-05-24,Spring,Thursday,Working day,Clear,26.9,72,11.6,1059,5711,6770
+2012-05-25,Spring,Friday,Working day,Clear,27.9,75,9.4,1417,5317,6734
+2012-05-26,Spring,Saturday,Weekend,Clear,28.4,73,13.3,2855,3681,6536
+2012-05-27,Spring,Sunday,Weekend,Clear,28.3,70,14.4,3283,3308,6591
+2012-05-28,Spring,Monday,Holiday,Clear,29.2,68,13.2,2557,3486,6043
+2012-05-29,Spring,Tuesday,Working day,Clear,29.6,68,19.8,880,4863,5743
+2012-05-30,Spring,Wednesday,Working day,Mist / cloudy,26.9,67,9.0,745,6110,6855
+2012-05-31,Spring,Thursday,Working day,Clear,27.9,49,13.1,1100,6238,7338
+2012-06-01,Spring,Friday,Working day,Mist / cloudy,26.8,76,15.9,533,3594,4127
+2012-06-02,Spring,Saturday,Weekend,Clear,23.9,55,12.5,2795,5325,8120
+2012-06-03,Spring,Sunday,Weekend,Clear,24.7,49,12.3,2494,5147,7641
+2012-06-04,Spring,Monday,Working day,Clear,24.5,49,19.1,1071,5927,6998
+2012-06-05,Spring,Tuesday,Working day,Mist / cloudy,22.2,61,14.0,968,6033,7001
+2012-06-06,Spring,Wednesday,Working day,Clear,22.7,61,5.2,1027,6028,7055
+2012-06-07,Spring,Thursday,Working day,Clear,24.7,57,10.5,1038,6456,7494
+2012-06-08,Spring,Friday,Working day,Clear,26.6,47,11.8,1488,6248,7736
+2012-06-09,Spring,Saturday,Weekend,Clear,29.1,44,9.7,2708,4790,7498
+2012-06-10,Spring,Sunday,Weekend,Clear,29.8,54,9.0,2224,4374,6598
+2012-06-11,Spring,Monday,Working day,Mist / cloudy,29.6,59,13.9,1017,5647,6664
+2012-06-12,Spring,Tuesday,Working day,Mist / cloudy,26.8,83,14.4,477,4495,4972
+2012-06-13,Spring,Wednesday,Working day,Clear,26.9,58,23.0,1173,6248,7421
+2012-06-14,Spring,Thursday,Working day,Clear,26.6,57,17.0,1180,6183,7363
+2012-06-15,Spring,Friday,Working day,Clear,26.2,59,11.8,1563,6102,7665
+2012-06-16,Spring,Saturday,Weekend,Clear,25.9,50,11.2,2963,4739,7702
+2012-06-17,Spring,Sunday,Weekend,Clear,24.3,60,9.7,2634,4344,6978
+2012-06-18,Spring,Monday,Working day,Mist / cloudy,23.3,78,11.7,653,4446,5099
+2012-06-19,Spring,Tuesday,Working day,Clear,28.2,69,9.9,968,5857,6825
+2012-06-20,Spring,Wednesday,Working day,Clear,32.1,59,7.6,872,5339,6211
+2012-06-21,Summer,Thursday,Working day,Clear,33.0,57,8.0,778,5127,5905
+2012-06-22,Summer,Friday,Working day,Clear,31.9,57,12.3,964,4859,5823
+2012-06-23,Summer,Saturday,Weekend,Clear,30.0,53,12.0,2657,4801,7458
+2012-06-24,Summer,Sunday,Weekend,Clear,30.5,48,9.8,2551,4340,6891
+2012-06-25,Summer,Monday,Working day,Clear,29.3,50,20.1,1139,5640,6779
+2012-06-26,Summer,Tuesday,Working day,Clear,25.9,37,23.3,1077,6365,7442
+2012-06-27,Summer,Wednesday,Working day,Clear,28.6,36,18.2,1077,6258,7335
+2012-06-28,Summer,Thursday,Working day,Clear,30.7,42,11.5,921,5958,6879
+2012-06-29,Summer,Friday,Working day,Clear,34.2,49,11.1,829,4634,5463
+2012-06-30,Summer,Saturday,Weekend,Clear,31.4,60,10.8,1455,4232,5687
+2012-07-01,Summer,Sunday,Weekend,Clear,33.4,52,11.3,1421,4110,5531
+2012-07-02,Summer,Monday,Working day,Clear,32.0,45,13.1,904,5323,6227
+2012-07-03,Summer,Tuesday,Working day,Clear,32.0,49,8.5,1052,5608,6660
+2012-07-04,Summer,Wednesday,Holiday,Clear,32.4,54,9.0,2562,4841,7403
+2012-07-05,Summer,Thursday,Working day,Clear,33.9,46,13.0,1405,4836,6241
+2012-07-06,Summer,Friday,Working day,Clear,34.0,45,9.8,1366,4841,6207
+2012-07-07,Summer,Saturday,Weekend,Clear,35.3,49,11.0,1448,3392,4840
+2012-07-08,Summer,Sunday,Weekend,Clear,33.7,57,8.4,1203,3469,4672
+2012-07-09,Summer,Monday,Working day,Mist / cloudy,29.1,68,12.1,998,5571,6569
+2012-07-10,Summer,Tuesday,Working day,Mist / cloudy,29.6,67,10.2,954,5336,6290
+2012-07-11,Summer,Wednesday,Working day,Clear,29.4,63,10.2,975,6289,7264
+2012-07-12,Summer,Thursday,Working day,Clear,29.3,53,9.8,1032,6414,7446
+2012-07-13,Summer,Friday,Working day,Mist / cloudy,30.0,49,5.4,1511,5988,7499
+2012-07-14,Summer,Saturday,Weekend,Mist / cloudy,28.8,70,9.6,2355,4614,6969
+2012-07-15,Summer,Sunday,Weekend,Clear,30.6,72,11.2,1920,4111,6031
+2012-07-16,Summer,Monday,Working day,Clear,31.3,65,11.0,1088,5742,6830
+2012-07-17,Summer,Tuesday,Working day,Clear,33.6,51,7.7,921,5865,6786
+2012-07-18,Summer,Wednesday,Working day,Clear,32.5,58,9.2,799,4914,5713
+2012-07-19,Summer,Thursday,Working day,Clear,31.6,60,11.1,888,5703,6591
+2012-07-20,Summer,Friday,Working day,Mist / cloudy,27.3,84,14.0,747,5123,5870
+2012-07-21,Summer,Saturday,Weekend,Light rain / snow,24.4,87,14.3,1264,3195,4459
+2012-07-22,Summer,Sunday,Weekend,Mist / cloudy,27.4,76,6.3,2544,4866,7410
+2012-07-23,Summer,Monday,Working day,Clear,30.4,69,9.3,1135,5831,6966
+2012-07-24,Summer,Tuesday,Working day,Clear,30.8,66,14.2,1140,6452,7592
+2012-07-25,Summer,Wednesday,Working day,Clear,29.7,45,11.0,1383,6790,8173
+2012-07-26,Summer,Thursday,Working day,Clear,31.8,60,19.1,1036,5825,6861
+2012-07-27,Summer,Friday,Working day,Clear,32.0,59,10.3,1259,5645,6904
+2012-07-28,Summer,Saturday,Weekend,Clear,31.0,61,10.5,2234,4451,6685
+2012-07-29,Summer,Sunday,Weekend,Clear,29.6,62,11.4,2153,4444,6597
+2012-07-30,Summer,Monday,Working day,Clear,30.0,67,10.3,1040,6065,7105
+2012-07-31,Summer,Tuesday,Working day,Clear,29.2,70,11.1,968,6248,7216
+2012-08-01,Summer,Wednesday,Working day,Clear,29.4,68,9.5,1074,6506,7580
+2012-08-02,Summer,Thursday,Working day,Clear,30.9,66,8.7,983,6278,7261
+2012-08-03,Summer,Friday,Working day,Mist / cloudy,31.4,64,14.5,1328,5847,7175
+2012-08-04,Summer,Saturday,Weekend,Clear,32.5,61,17.2,2345,4479,6824
+2012-08-05,Summer,Sunday,Weekend,Clear,31.5,65,19.5,1707,3757,5464
+2012-08-06,Summer,Monday,Working day,Mist / cloudy,30.9,65,8.7,1233,5780,7013
+2012-08-07,Summer,Tuesday,Working day,Mist / cloudy,30.2,70,7.8,1278,5995,7273
+2012-08-08,Summer,Wednesday,Working day,Mist / cloudy,30.8,67,7.4,1263,6271,7534
+2012-08-09,Summer,Thursday,Working day,Clear,31.0,62,10.5,1196,6090,7286
+2012-08-10,Summer,Friday,Working day,Mist / cloudy,29.3,72,16.0,1065,4721,5786
+2012-08-11,Summer,Saturday,Weekend,Mist / cloudy,28.4,73,13.8,2247,4052,6299
+2012-08-12,Summer,Sunday,Weekend,Clear,28.7,53,8.2,2182,4362,6544
+2012-08-13,Summer,Monday,Working day,Clear,29.6,55,9.1,1207,5676,6883
+2012-08-14,Summer,Tuesday,Working day,Clear,29.8,69,11.3,1128,5656,6784
+2012-08-15,Summer,Wednesday,Working day,Clear,29.0,62,11.4,1198,6149,7347
+2012-08-16,Summer,Thursday,Working day,Clear,29.5,52,9.5,1338,6267,7605
+2012-08-17,Summer,Friday,Working day,Clear,29.7,57,15.5,1483,5665,7148
+2012-08-18,Summer,Saturday,Weekend,Clear,27.8,60,11.9,2827,5038,7865
+2012-08-19,Summer,Sunday,Weekend,Mist / cloudy,26.1,71,5.8,1208,3341,4549
+2012-08-20,Summer,Monday,Working day,Mist / cloudy,26.1,73,8.7,1026,5504,6530
+2012-08-21,Summer,Tuesday,Working day,Clear,26.6,67,4.9,1081,5925,7006
+2012-08-22,Summer,Wednesday,Working day,Clear,27.4,68,4.7,1094,6281,7375
+2012-08-23,Summer,Thursday,Working day,Clear,28.5,64,5.7,1363,6402,7765
+2012-08-24,Summer,Friday,Working day,Mist / cloudy,28.8,62,4.8,1325,6257,7582
+2012-08-25,Summer,Saturday,Weekend,Mist / cloudy,27.1,71,16.4,1829,4224,6053
+2012-08-26,Summer,Sunday,Weekend,Mist / cloudy,26.8,85,15.3,1483,3772,5255
+2012-08-27,Summer,Monday,Working day,Clear,28.8,73,8.6,989,5928,6917
+2012-08-28,Summer,Tuesday,Working day,Clear,29.9,62,12.8,935,6105,7040
+2012-08-29,Summer,Wednesday,Working day,Clear,28.1,55,7.5,1177,6520,7697
+2012-08-30,Summer,Thursday,Working day,Clear,29.0,59,5.2,1172,6541,7713
+2012-08-31,Summer,Friday,Working day,Clear,31.3,59,11.3,1433,5917,7350
+2012-09-01,Summer,Saturday,Weekend,Mist / cloudy,30.9,64,7.6,2352,3788,6140
+2012-09-02,Summer,Sunday,Weekend,Mist / cloudy,28.6,82,4.3,2613,3197,5810
+2012-09-03,Summer,Monday,Holiday,Clear,29.0,79,10.1,1965,4069,6034
+2012-09-04,Summer,Tuesday,Working day,Clear,29.8,76,15.8,867,5997,6864
+2012-09-05,Summer,Wednesday,Working day,Clear,30.2,74,12.6,832,6280,7112
+2012-09-06,Summer,Thursday,Working day,Mist / cloudy,28.6,81,9.5,611,5592,6203
+2012-09-07,Summer,Friday,Working day,Clear,28.8,74,11.5,1045,6459,7504
+2012-09-08,Summer,Saturday,Weekend,Mist / cloudy,27.0,80,18.8,1557,4419,5976
+2012-09-09,Summer,Sunday,Weekend,Clear,25.0,55,15.0,2570,5657,8227
+2012-09-10,Summer,Monday,Working day,Clear,23.9,50,17.3,1118,6407,7525
+2012-09-11,Summer,Tuesday,Working day,Clear,23.7,52,6.2,1070,6697,7767
+2012-09-12,Summer,Wednesday,Working day,Clear,24.6,58,8.8,1050,6820,7870
+2012-09-13,Summer,Thursday,Working day,Clear,25.1,64,5.5,1054,6750,7804
+2012-09-14,Summer,Friday,Working day,Clear,26.0,67,7.0,1379,6630,8009
+2012-09-15,Summer,Saturday,Weekend,Clear,24.9,50,16.6,3160,5554,8714
+2012-09-16,Summer,Sunday,Weekend,Clear,23.8,57,6.0,2166,5167,7333
+2012-09-17,Summer,Monday,Working day,Mist / cloudy,23.8,73,10.2,1022,5847,6869
+2012-09-18,Summer,Tuesday,Working day,Mist / cloudy,25.6,87,24.0,371,3702,4073
+2012-09-19,Summer,Wednesday,Working day,Clear,22.7,54,14.4,788,6803,7591
+2012-09-20,Summer,Thursday,Working day,Clear,22.4,62,7.9,939,6781,7720
+2012-09-21,Summer,Friday,Working day,Clear,24.6,67,10.3,1250,6917,8167
+2012-09-22,Summer,Saturday,Weekend,Clear,26.7,65,19.0,2512,5883,8395
+2012-09-23,Fall,Sunday,Weekend,Clear,21.7,47,15.0,2454,5453,7907
+2012-09-24,Fall,Monday,Working day,Clear,21.1,49,9.5,1001,6435,7436
+2012-09-25,Fall,Tuesday,Working day,Clear,22.6,57,15.8,845,6693,7538
+2012-09-26,Fall,Wednesday,Working day,Clear,26.0,63,16.4,787,6946,7733
+2012-09-27,Fall,Thursday,Working day,Mist / cloudy,26.7,69,9.0,751,6642,7393
+2012-09-28,Fall,Friday,Working day,Mist / cloudy,25.4,69,11.0,1045,6370,7415
+2012-09-29,Fall,Saturday,Weekend,Clear,22.2,54,15.2,2589,5966,8555
+2012-09-30,Fall,Sunday,Weekend,Clear,21.6,58,9.0,2015,4874,6889
+2012-10-01,Fall,Monday,Working day,Mist / cloudy,21.4,65,6.1,763,6015,6778
+2012-10-02,Fall,Tuesday,Working day,Light rain / snow,24.2,87,7.0,315,4324,4639
+2012-10-03,Fall,Wednesday,Working day,Mist / cloudy,27.0,79,4.5,728,6844,7572
+2012-10-04,Fall,Thursday,Working day,Mist / cloudy,27.0,72,7.9,891,6437,7328
+2012-10-05,Fall,Friday,Working day,Clear,25.2,63,7.1,1516,6640,8156
+2012-10-06,Fall,Saturday,Weekend,Clear,22.7,66,18.0,3031,4934,7965
+2012-10-07,Fall,Sunday,Weekend,Mist / cloudy,17.0,71,9.5,781,2729,3510
+2012-10-08,Fall,Monday,Holiday,Mist / cloudy,15.7,71,12.7,874,4604,5478
+2012-10-09,Fall,Tuesday,Working day,Mist / cloudy,18.3,76,12.8,601,5791,6392
+2012-10-10,Fall,Wednesday,Working day,Clear,21.1,63,12.6,780,6911,7691
+2012-10-11,Fall,Thursday,Working day,Clear,17.8,46,12.2,834,6736,7570
+2012-10-12,Fall,Friday,Working day,Clear,17.9,54,15.8,1060,6222,7282
+2012-10-13,Fall,Saturday,Weekend,Clear,16.1,49,9.8,2252,4857,7109
+2012-10-14,Fall,Sunday,Weekend,Clear,21.4,64,18.7,2080,4559,6639
+2012-10-15,Fall,Monday,Working day,Mist / cloudy,23.0,71,19.8,760,5115,5875
+2012-10-16,Fall,Tuesday,Working day,Clear,19.2,56,12.2,922,6612,7534
+2012-10-17,Fall,Wednesday,Working day,Clear,18.7,69,6.8,979,6482,7461
+2012-10-18,Fall,Thursday,Working day,Mist / cloudy,21.4,73,15.9,1008,6501,7509
+2012-10-19,Fall,Friday,Working day,Mist / cloudy,23.1,82,9.0,753,4671,5424
+2012-10-20,Fall,Saturday,Weekend,Clear,19.9,57,7.9,2806,5284,8090
+2012-10-21,Fall,Sunday,Weekend,Clear,19.0,51,11.1,2132,4692,6824
+2012-10-22,Fall,Monday,Working day,Clear,20.0,57,5.5,830,6228,7058
+2012-10-23,Fall,Tuesday,Working day,Clear,22.3,64,6.3,841,6625,7466
+2012-10-24,Fall,Wednesday,Working day,Clear,24.1,64,4.9,795,6898,7693
+2012-10-25,Fall,Thursday,Working day,Mist / cloudy,22.6,80,8.3,875,6484,7359
+2012-10-26,Fall,Friday,Working day,Mist / cloudy,22.4,81,8.9,1182,6262,7444
+2012-10-27,Fall,Saturday,Weekend,Mist / cloudy,21.7,72,15.8,2643,5209,7852
+2012-10-28,Fall,Sunday,Weekend,Mist / cloudy,19.6,69,26.7,998,3461,4459
+2012-10-29,Fall,Monday,Working day,Light rain / snow,18.0,88,24.0,2,20,22
+2012-10-30,Fall,Tuesday,Working day,Mist / cloudy,13.0,83,14.3,87,1009,1096
+2012-10-31,Fall,Wednesday,Working day,Mist / cloudy,14.7,67,11.2,419,5147,5566
+2012-11-01,Fall,Thursday,Working day,Mist / cloudy,15.0,58,10.5,466,5520,5986
+2012-11-02,Fall,Friday,Working day,Clear,14.6,52,17.8,618,5229,5847
+2012-11-03,Fall,Saturday,Weekend,Mist / cloudy,14.1,49,18.1,1029,4109,5138
+2012-11-04,Fall,Sunday,Weekend,Clear,13.4,53,12.0,1201,3906,5107
+2012-11-05,Fall,Monday,Working day,Clear,13.1,49,15.8,378,4881,5259
+2012-11-06,Fall,Tuesday,Working day,Clear,11.5,57,11.6,466,5220,5686
+2012-11-07,Fall,Wednesday,Working day,Mist / cloudy,12.1,55,20.4,326,4709,5035
+2012-11-08,Fall,Thursday,Working day,Clear,14.4,33,23.3,340,4975,5315
+2012-11-09,Fall,Friday,Working day,Clear,14.8,54,14.4,709,5283,5992
+2012-11-10,Fall,Saturday,Weekend,Clear,16.0,65,3.9,2090,4446,6536
+2012-11-11,Fall,Sunday,Weekend,Clear,17.3,66,8.5,2290,4562,6852
+2012-11-12,Fall,Monday,Holiday,Clear,19.9,74,11.6,1097,5172,6269
+2012-11-13,Fall,Tuesday,Working day,Mist / cloudy,14.1,66,22.9,327,3767,4094
+2012-11-14,Fall,Wednesday,Working day,Clear,11.9,55,13.4,373,5122,5495
+2012-11-15,Fall,Thursday,Working day,Mist / cloudy,13.2,62,10.3,320,5125,5445
+2012-11-16,Fall,Friday,Working day,Clear,14.1,52,11.5,484,5214,5698
+2012-11-17,Fall,Saturday,Weekend,Clear,13.3,55,12.0,1313,4316,5629
+2012-11-18,Fall,Sunday,Weekend,Clear,14.0,69,15.3,922,3747,4669
+2012-11-19,Fall,Monday,Working day,Mist / cloudy,15.6,62,15.7,449,5050,5499
+2012-11-20,Fall,Tuesday,Working day,Mist / cloudy,15.3,69,5.5,534,5100,5634
+2012-11-21,Fall,Wednesday,Working day,Clear,14.5,61,6.9,615,4531,5146
+2012-11-22,Fall,Thursday,Holiday,Clear,13.9,58,3.5,955,1470,2425
+2012-11-23,Fall,Friday,Working day,Clear,15.1,57,9.9,1603,2307,3910
+2012-11-24,Fall,Saturday,Weekend,Clear,11.4,40,25.3,532,1745,2277
+2012-11-25,Fall,Sunday,Weekend,Clear,10.1,47,10.1,309,2115,2424
+2012-11-26,Fall,Monday,Working day,Clear,12.8,54,3.1,337,4750,5087
+2012-11-27,Fall,Tuesday,Working day,Mist / cloudy,12.0,79,15.9,123,3836,3959
+2012-11-28,Fall,Wednesday,Working day,Clear,12.2,51,14.1,198,5062,5260
+2012-11-29,Fall,Thursday,Working day,Clear,11.5,56,7.7,243,5080,5323
+2012-11-30,Fall,Friday,Working day,Clear,12.2,65,3.9,362,5306,5668
+2012-12-01,Fall,Saturday,Weekend,Mist / cloudy,12.2,81,4.0,951,4240,5191
+2012-12-02,Fall,Sunday,Weekend,Mist / cloudy,14.2,82,8.3,892,3757,4649
+2012-12-03,Fall,Monday,Working day,Clear,18.6,77,5.5,555,5679,6234
+2012-12-04,Fall,Tuesday,Working day,Clear,19.5,73,11.7,551,6055,6606
+2012-12-05,Fall,Wednesday,Working day,Clear,18.0,49,21.7,331,5398,5729
+2012-12-06,Fall,Thursday,Working day,Clear,10.5,51,11.7,340,5035,5375
+2012-12-07,Fall,Friday,Working day,Mist / cloudy,13.2,76,8.8,349,4659,5008
+2012-12-08,Fall,Saturday,Weekend,Mist / cloudy,15.6,91,6.8,1153,4429,5582
+2012-12-09,Fall,Sunday,Weekend,Mist / cloudy,15.8,91,10.6,441,2787,3228
+2012-12-10,Fall,Monday,Working day,Mist / cloudy,17.9,93,12.8,329,4841,5170
+2012-12-11,Fall,Tuesday,Working day,Mist / cloudy,14.5,60,19.8,282,5219,5501
+2012-12-12,Fall,Wednesday,Working day,Mist / cloudy,12.2,54,10.9,310,5009,5319
+2012-12-13,Fall,Thursday,Working day,Clear,12.1,49,11.7,425,5107,5532
+2012-12-14,Fall,Friday,Working day,Clear,11.5,64,8.8,429,5182,5611
+2012-12-15,Fall,Saturday,Weekend,Clear,13.3,65,7.1,767,4280,5047
+2012-12-16,Fall,Sunday,Weekend,Mist / cloudy,14.9,84,6.7,538,3248,3786
+2012-12-17,Fall,Monday,Working day,Mist / cloudy,16.1,91,6.6,212,4373,4585
+2012-12-18,Fall,Tuesday,Working day,Clear,16.8,67,14.8,433,5124,5557
+2012-12-19,Fall,Wednesday,Working day,Clear,13.6,63,12.3,333,4934,5267
+2012-12-20,Fall,Thursday,Working day,Mist / cloudy,13.5,67,8.9,314,3814,4128
+2012-12-21,Winter,Friday,Working day,Mist / cloudy,13.4,56,25.1,221,3402,3623
+2012-12-22,Winter,Saturday,Weekend,Clear,10.9,44,27.3,205,1544,1749
+2012-12-23,Winter,Sunday,Weekend,Clear,10.1,52,8.9,408,1379,1787
+2012-12-24,Winter,Monday,Working day,Mist / cloudy,9.5,79,5.2,174,746,920
+2012-12-25,Winter,Tuesday,Holiday,Mist / cloudy,11.9,73,11.3,440,573,1013
+2012-12-26,Winter,Wednesday,Working day,Light rain / snow,10.0,82,21.2,9,432,441
+2012-12-27,Winter,Thursday,Working day,Mist / cloudy,10.4,65,23.5,247,1867,2114
+2012-12-28,Winter,Friday,Working day,Mist / cloudy,10.4,59,10.4,644,2451,3095
+2012-12-29,Winter,Saturday,Weekend,Mist / cloudy,10.4,75,8.3,159,1182,1341
+2012-12-30,Winter,Sunday,Weekend,Clear,10.5,48,23.5,364,1432,1796
+2012-12-31,Winter,Monday,Working day,Mist / cloudy,8.8,58,10.4,439,2290,2729`;
+const makeSample = () => parseCSV(SAMPLE_CSV);
 
 /* ---------------------------------------------------------------- CSV */
 function parseCSV(text) {
@@ -328,12 +1029,13 @@ function parseDate(v) {
   return NaN;
 }
 const quant = (s, p) => { if (!s.length) return NaN; const i = (s.length - 1) * p, lo = Math.floor(i), hi = Math.ceil(i); return s[lo] + (s[hi] - s[lo]) * (i - lo); };
-function pearson(a, b) {
+// Pearson r plus the number of complete pairs it was computed on
+function pearsonN(a, b) {
   let n = 0, sa = 0, sb = 0, saa = 0, sbb = 0, sab = 0;
   for (let i = 0; i < a.length; i++) { const x = a[i], y = b[i]; if (isNaN(x) || isNaN(y)) continue; n++; sa += x; sb += y; saa += x * x; sbb += y * y; sab += x * y; }
-  if (n < 3) return NaN;
+  if (n < 3) return { r: NaN, n };
   const cov = sab - (sa * sb) / n, va = saa - (sa * sa) / n, vb = sbb - (sb * sb) / n;
-  return va > 0 && vb > 0 ? cov / Math.sqrt(va * vb) : NaN;
+  return { r: va > 0 && vb > 0 ? cov / Math.sqrt(va * vb) : NaN, n };
 }
 function linreg(xs, ys) {
   const n = xs.length; let sx = 0, sy = 0, sxx = 0, sxy = 0, syy = 0;
@@ -343,6 +1045,58 @@ function linreg(xs, ys) {
   const rd = Math.sqrt(den * (n * syy - sy * sy)); const r = rd ? (n * sxy - sx * sy) / rd : 0;
   return { slope, intercept, r };
 }
+
+/* ---------------------------------------------------------------- significance */
+// log-gamma (Lanczos) and the regularized incomplete beta function (Numerical Recipes, ch. 6)
+function lgamma(z) {
+  const c = [76.18009172947146, -86.50532032941677, 24.01409824083091, -1.231739572450155, 0.1208650973866179e-2, -0.5395239384953e-5];
+  let x = z, y = z, t = x + 5.5; t -= (x + 0.5) * Math.log(t); let s = 1.000000000190015;
+  for (const k of c) s += k / ++y;
+  return -t + Math.log((2.5066282746310005 * s) / x);
+}
+function betacf(a, b, x) {
+  const qab = a + b, qap = a + 1, qam = a - 1, TINY = 1e-300;
+  let c = 1, d = 1 - (qab * x) / qap; if (Math.abs(d) < TINY) d = TINY; d = 1 / d; let h = d;
+  for (let m = 1; m <= 300; m++) {
+    const m2 = 2 * m; let aa = (m * (b - m) * x) / ((qam + m2) * (a + m2));
+    d = 1 + aa * d; if (Math.abs(d) < TINY) d = TINY; c = 1 + aa / c; if (Math.abs(c) < TINY) c = TINY; d = 1 / d; h *= d * c;
+    aa = (-(a + m) * (qab + m) * x) / ((a + m2) * (qap + m2));
+    d = 1 + aa * d; if (Math.abs(d) < TINY) d = TINY; c = 1 + aa / c; if (Math.abs(c) < TINY) c = TINY; d = 1 / d;
+    const del = d * c; h *= del; if (Math.abs(del - 1) < 3e-12) break;
+  }
+  return h;
+}
+function ibeta(x, a, b) {
+  if (x <= 0) return 0; if (x >= 1) return 1;
+  const bt = Math.exp(lgamma(a + b) - lgamma(a) - lgamma(b) + a * Math.log(x) + b * Math.log(1 - x));
+  return x < (a + 1) / (a + b + 2) ? (bt * betacf(a, b, x)) / a : 1 - (bt * betacf(b, a, 1 - x)) / b;
+}
+// two-sided p-value of Student's t with df degrees of freedom
+const tPval = (t, df) => (!(df > 0) || isNaN(t) ? NaN : !isFinite(t) ? 0 : ibeta(df / (df + t * t), df / 2, 0.5));
+// two-sided p-value of a standard normal z (erfc, Numerical Recipes, |error| < 1.2e-7)
+function zPval(z) {
+  const x = Math.abs(z) / Math.SQRT2, t = 1 / (1 + 0.5 * x);
+  return t * Math.exp(-x * x - 1.26551223 + t * (1.00002368 + t * (0.37409196 + t * (0.09678418 + t * (-0.18628806 + t * (0.27886807 + t * (-1.13520398 + t * (1.48851587 + t * (-0.82215223 + t * 0.17087277)))))))));
+}
+// p-value for Pearson r on n pairs (H0: rho = 0)
+const corrP = (r, n) => (n < 3 || isNaN(r) ? NaN : Math.abs(r) >= 1 ? 0 : tPval(r * Math.sqrt((n - 2) / (1 - r * r)), n - 2));
+// Benjamini-Hochberg: q-values controlling the false discovery rate across a family of tests
+function bh(ps) {
+  const m = ps.length, idx = ps.map((p, i) => i).sort((a, b) => ps[a] - ps[b]), q = new Array(m);
+  let run = 1;
+  for (let k = m - 1; k >= 0; k--) { const i = idx[k]; run = Math.min(run, (ps[i] * m) / (k + 1)); q[i] = run; }
+  return q;
+}
+// Welch's t-test from sums: group 1 (n, sum, sum of squares) vs group 2; returns the two-sided p-value
+function welch(n1, s1, ss1, n2, s2, ss2) {
+  if (n1 < 2 || n2 < 2) return 1;
+  const m1 = s1 / n1, m2 = s2 / n2;
+  const a1 = Math.max(0, (ss1 - n1 * m1 * m1) / (n1 - 1)) / n1, a2 = Math.max(0, (ss2 - n2 * m2 * m2) / (n2 - 1)) / n2, se = Math.sqrt(a1 + a2);
+  if (!se) return m1 === m2 ? 1 : 0;
+  return tPval((m1 - m2) / se, (a1 + a2) ** 2 / ((a1 * a1) / (n1 - 1) + (a2 * a2) / (n2 - 1)));
+}
+const fmtP = p => (p < 0.001 ? "p < 0.001" : "p = " + (p < 0.1 ? p.toFixed(3) : p.toFixed(2)));
+const ALPHA = 0.05;
 
 /* ---------------------------------------------------------------- analysis */
 function profile(name, raw, n) {
@@ -354,7 +1108,16 @@ function profile(name, raw, n) {
   const ratio = f => (sample.length ? sample.filter(v => !isNaN(f(v))).length / sample.length : 0);
   if (/(^|[_\s])id$|^id([_\s]|$)|uuid|guid/i.test(name) && c.unique > present.length * 0.9) c.type = "id";
   else if (ratio(parseDate) >= 0.9) c.type = "date";
-  else if (ratio(parseNum) >= 0.9) c.type = "number";
+  else if (ratio(parseNum) >= 0.9) {
+    c.type = "number";
+    const xs = present.map(parseNum);
+    const ints = xs.every(v => Number.isInteger(v));
+    let lo = Infinity, hi = -Infinity; for (const v of xs) { if (v < lo) lo = v; if (v > hi) hi = v; }
+    // a row counter (1, 2, 3, ...) is an identifier, not a measurement
+    if (ints && c.unique === present.length && present.length > 20 && xs.every((v, i) => !i || v === xs[i - 1] + 1)) c.type = "id";
+    // 0/1 flags and small consecutive codes (1-4 for season, 0-6 for weekday) are categories, not quantities
+    else if (ints && (c.unique === 2 || (c.unique <= 7 && lo <= 1 && hi - lo + 1 === c.unique))) c.type = "category";
+  }
   else if (c.unique <= Math.max(30, n * 0.05)) c.type = "category";
 
   if (c.type === "number") {
@@ -385,9 +1148,10 @@ function profile(name, raw, n) {
 }
 
 function pickMetric(numeric) {
-  const prefs = ["revenue", "sales", "amount", "total", "profit", "income", "value", "spend", "price", "cost", "quantity", "units"];
+  const prefs = ["revenue", "sales", "amount", "total", "profit", "income", "value", "spend", "price", "cost", "quantity", "units", "count", "cnt", "qty"];
   for (const p of prefs) { const f = numeric.find(c => c.name.toLowerCase().includes(p)); if (f) return f; }
-  return numeric[0] || null;
+  // no telling name: take the column with the most distinct values (a measure, not a setting)
+  return [...numeric].sort((a, b) => b.unique - a.unique)[0] || null;
 }
 
 function buildSeries(dc, metric, n) {
@@ -435,14 +1199,35 @@ function buildSeries(dc, metric, n) {
 function analyze(ds) {
   const n = ds.rows.length;
   const cols = ds.headers.map((h, i) => profile(h, ds.rows.map(r => r[i]), n));
+  // numbers that just restate the date (a month 1-12, a year, an hour) are calendar parts, not measurements
+  const dc0 = cols.find(c => c.type === "date" && c.max > c.min);
+  if (dc0) for (const c of cols) {
+    if (c.type !== "number") continue;
+    const parts = [d => d.getMonth() + 1, d => d.getFullYear(), d => d.getDate(), d => d.getHours()];
+    for (const f of parts) {
+      let k = 0, hit = 0;
+      for (let i = 0; i < n && k < 400; i += Math.max(1, Math.floor(n / 400))) { const t = dc0.times[i], v = c.nums[i]; if (isNaN(t) || isNaN(v)) continue; k++; if (f(new Date(t)) === v) hit++; }
+      if (k >= 20 && hit / k >= 0.98) { c.type = "category"; c.datePart = true; const m = new Map(); for (const v of c.vals) if (v !== "") m.set(v, (m.get(v) || 0) + 1); c.top = [...m.entries()].sort((a, b) => b[1] - a[1]); break; }
+    }
+  }
   const numeric = cols.filter(c => c.type === "number" && c.unique > 1);
+  // a column that is exactly the sum of two others (total = casual + registered) correlates with its parts by construction
+  const sums = [];
+  const nc12 = numeric.slice(0, 12);
+  for (const w of nc12) for (let i = 0; i < nc12.length; i++) for (let j = i + 1; j < nc12.length; j++) {
+    const a = nc12[i], b = nc12[j]; if (a === w || b === w) continue;
+    let k = 0, ok = 0;
+    for (let r = 0; r < n && k < 500; r++) { const x = a.nums[r], y = b.nums[r], z = w.nums[r]; if (isNaN(x) || isNaN(y) || isNaN(z)) continue; k++; if (Math.abs(x + y - z) <= 1e-6 * Math.max(1, Math.abs(z))) ok++; else if (k - ok > 5) break; }
+    if (k >= 20 && ok / k >= 0.99) sums.push({ w, a, b });
+  }
   const cats = cols.filter(c => c.type === "category" && c.unique >= 2);
   const dateCol = cols.find(c => c.type === "date" && c.max > c.min) || null;
   const metric = pickMetric(numeric);
   const missing = cols.reduce((a, c) => a + c.missing, 0);
   const corrCols = numeric.slice(0, 12);
-  const corr = corrCols.map(a => corrCols.map(b => (a === b ? 1 : pearson(a.nums, b.nums))));
-  const A = { n, cols, numeric, cats, dateCol, metric, corrCols, corr, completeness: 1 - missing / (n * cols.length || 1) };
+  const pr = corrCols.map(a => corrCols.map(b => (a === b ? { r: 1, n } : pearsonN(a.nums, b.nums))));
+  const corr = pr.map(row => row.map(x => x.r)), corrN = pr.map(row => row.map(x => x.n));
+  const A = { n, cols, numeric, cats, dateCol, metric, corrCols, corr, corrN, sums, completeness: 1 - missing / (n * cols.length || 1) };
   A.series = dateCol ? buildSeries(dateCol, metric, n) : null;
   A.insights = buildInsights(A);
   return A;
@@ -461,53 +1246,96 @@ function fmt(v, col) {
 }
 const pct = (x, d = 1) => (x >= 0 ? "+" : "") + x.toFixed(d) + "%";
 const metricName = A => (A.metric ? A.metric.name : "row count");
+// a bare code like "1" means nothing in a headline, so say which column it comes from
+const segName = (c, g) => (/^-?\d+(\.\d+)?$/.test(String(g).trim()) ? `${esc(c.name)} = ${esc(g)}` : esc(g));
 
 /* ---------------------------------------------------------------- insights engine */
 function buildInsights(A) {
   const out = []; const M = A.metric, S = A.series; const mName = `<b>${esc(metricName(A))}</b>`;
 
   if (S && S.pts.length >= 3) {
-    if (S.yoy != null) out.push({ k: "trend", t: `${mName} is ${S.yoy >= 0 ? "up" : "down"} <b>${pct(S.yoy)}</b> year over year`, d: `Last 12 months: ${fmt(S.last12, M)} vs ${fmt(S.prev12, M)} the 12 months before. The fitted trend adds ${pct(S.pctPer)} per month.` });
-    else out.push({ k: "trend", t: `${mName} is trending <b>${S.pctPer >= 0 ? "up" : "down"} ${Math.abs(S.pctPer).toFixed(1)}%</b> per ${S.gran}`, d: `Least-squares fit across ${S.pts.length} ${S.gran}s (r = ${S.reg.r.toFixed(2)}).` });
+    const tp = corrP(S.reg.r, S.pts.length); // slope test: is the fitted trend distinguishable from flat?
+    const tpS = isNaN(tp) ? "" : ` (${fmtP(tp)})`;
+    if (S.yoy != null) out.push({ k: "trend", t: `${mName} is ${S.yoy >= 0 ? "up" : "down"} <b>${pct(S.yoy)}</b> year over year`, d: `Last 12 months: ${fmt(S.last12, M)} vs ${fmt(S.prev12, M)} the 12 months before. The fitted trend ${tp < ALPHA ? `adds ${pct(S.pctPer)} per month${tpS}` : `is too noisy month to month to be significant${tpS}, so read the year-over-year figure with care`}.` });
+    else if (tp < ALPHA) out.push({ k: "trend", t: `${mName} is trending <b>${S.pctPer >= 0 ? "up" : "down"} ${Math.abs(S.pctPer).toFixed(1)}%</b> per ${S.gran}`, d: `Least-squares fit across ${S.pts.length} ${S.gran}s: r = ${S.reg.r.toFixed(2)}, ${fmtP(tp)}.` });
+    else out.push({ k: "trend", t: `<b>No clear trend</b> in ${mName}`, d: `The fitted slope (${pct(S.pctPer)} per ${S.gran}) could easily be noise: ${fmtP(tp)} across ${S.pts.length} ${S.gran}s.` });
     if (S.season && S.season.lift > 15) out.push({ k: "season", t: `<b>${S.season.month}</b> runs <b>${S.season.lift.toFixed(0)}% above</b> a typical month`, d: `A repeating seasonal peak, seen in all ${S.season.years} years of data, not a one-off spike.` });
     else out.push({ k: "trend", t: `Best ${S.gran}: <b>${esc(S.best.label)}</b>`, d: `${fmt(S.best.v, M)}, ${((S.best.v / S.mean - 1) * 100).toFixed(0)}% above the average ${S.gran}.` });
   }
 
   // correlations
+  // every pair is a test, so the p-values are corrected for how many pairs were tried (Benjamini-Hochberg)
+  // whole-vs-part pairs (total vs one of its components, found in analyze()) correlate by construction: skip them
+  const partOf = (x, y) => A.sums.some(s => (s.w === x && (s.a === y || s.b === y)) || (s.w === y && (s.a === x || s.b === x)));
   const pairs = [];
-  A.corrCols.forEach((a, i) => A.corrCols.forEach((b, j) => { if (j > i && !isNaN(A.corr[i][j])) pairs.push({ a, b, r: A.corr[i][j] }); }));
+  A.corrCols.forEach((a, i) => A.corrCols.forEach((b, j) => { if (j > i && !isNaN(A.corr[i][j]) && !partOf(a, b)) pairs.push({ a, b, r: A.corr[i][j], n: A.corrN[i][j], p: corrP(A.corr[i][j], A.corrN[i][j]) }); }));
+  const pq = bh(pairs.map(p => (isNaN(p.p) ? 1 : p.p))); pairs.forEach((p, i) => (p.q = pq[i]));
   pairs.sort((x, y) => Math.abs(y.r) - Math.abs(x.r));
-  pairs.filter(p => Math.abs(p.r) >= 0.3).slice(0, 2).forEach(p => {
+  // |r| >= 0.95 is two versions of the same measurement (e.g. temperature and "feels like"), not an insight
+  const dup = pairs.filter(p => Math.abs(p.r) >= 0.95);
+  const real = pairs.filter(p => Math.abs(p.r) >= 0.3 && Math.abs(p.r) < 0.95 && p.q < ALPHA);
+  const noise = pairs.filter(p => Math.abs(p.r) >= 0.3 && Math.abs(p.r) < 0.95 && !(p.q < ALPHA));
+  // near-duplicate columns would repeat the same finding (temp vs rentals, then "feels like" vs rentals)
+  const twin = new Map(); dup.forEach(p => { if (!twin.has(p.b)) twin.set(p.b, p.a); });
+  const seen = new Set();
+  real.filter(p => { const k = [twin.get(p.a) || p.a, twin.get(p.b) || p.b].map(c => c.name).sort().join("|"); if (seen.has(k)) return false; seen.add(k); return true; }).slice(0, 2).forEach(p => {
     const s = Math.abs(p.r) >= 0.7 ? "strong" : Math.abs(p.r) >= 0.5 ? "moderate" : "weak-to-moderate";
-    out.push({ k: "corr", t: `<b>${esc(p.a.name)}</b> and <b>${esc(p.b.name)}</b> ${p.r > 0 ? "rise together" : "move in opposite directions"}`, d: `Pearson r = ${p.r.toFixed(2)}, a ${s} ${p.r > 0 ? "positive" : "negative"} relationship. Higher ${esc(p.a.name)} tends to come with ${p.r > 0 ? "higher" : "lower"} ${esc(p.b.name)}. (Correlation, not causation.)` });
+    out.push({ k: "corr", t: `<b>${esc(p.a.name)}</b> and <b>${esc(p.b.name)}</b> ${p.r > 0 ? "rise together" : "move in opposite directions"}`, d: `Pearson r = ${p.r.toFixed(2)}, a ${s} ${p.r > 0 ? "positive" : "negative"} relationship (n = ${p.n.toLocaleString()}, ${fmtP(p.p)}; still significant after correcting for ${pairs.length} pairs tested). Higher ${esc(p.a.name)} tends to come with ${p.r > 0 ? "higher" : "lower"} ${esc(p.b.name)}. Correlation, not causation.` });
   });
+  if (!real.length && noise.length) {
+    const p = noise[0];
+    out.push({ k: "corr", t: `<b>No reliable correlations</b> at this sample size`, d: `${esc(p.a.name)} vs ${esc(p.b.name)} looks sizable (r = ${p.r.toFixed(2)}) but on ${p.n.toLocaleString()} rows it isn't significant once ${pairs.length} pairs are tested (${fmtP(p.p)} before correction). More data would settle it.` });
+  }
+  A.dupPairs = dup;
 
   const smallCats = A.cats.filter(c => c.unique <= 12);
   // mix shift over time
   if (S && M) {
-    let best = null;
+    // shares are of the metric's total; the significance check is a two-proportion z-test on the group's share of rows
+    const cand = [];
     for (const c of smallCats) {
-      const a = new Map(), b = new Map(); let ta = 0, tb = 0;
+      const a = new Map(), b = new Map(), na = new Map(), nb = new Map(); let ta = 0, tb = 0, ra = 0, rb = 0;
       for (let i = 0; i < A.n; i++) {
         const t = A.dateCol.times[i], v = M.nums[i], g = c.vals[i];
         if (isNaN(t) || isNaN(v) || !g) continue;
-        if (t < S.mid) { a.set(g, (a.get(g) || 0) + v); ta += v; } else { b.set(g, (b.get(g) || 0) + v); tb += v; }
+        if (t < S.mid) { a.set(g, (a.get(g) || 0) + v); ta += v; na.set(g, (na.get(g) || 0) + 1); ra++; }
+        else { b.set(g, (b.get(g) || 0) + v); tb += v; nb.set(g, (nb.get(g) || 0) + 1); rb++; }
       }
       if (!ta || !tb) continue;
+      const mine = [];
       for (const g of new Set([...a.keys(), ...b.keys()])) {
         const s1 = (a.get(g) || 0) / ta, s2 = (b.get(g) || 0) / tb, d = s2 - s1;
-        if (!best || Math.abs(d) > Math.abs(best.d)) best = { c, g, s1, s2, d };
+        const p1 = (na.get(g) || 0) / ra, p2 = (nb.get(g) || 0) / rb, pp = ((na.get(g) || 0) + (nb.get(g) || 0)) / (ra + rb);
+        const se = Math.sqrt(pp * (1 - pp) * (1 / ra + 1 / rb));
+        mine.push({ c, g, s1, s2, d, rd: p2 - p1, p: se > 0 ? zPval((p2 - p1) / se) : 1 });
       }
+      // a column that is itself a clock (year 0/1, "2024" vs "2025") flips completely between halves: not a mix shift
+      if (!mine.some(x => Math.abs(x.rd) >= 0.8)) cand.push(...mine);
     }
-    if (best && Math.abs(best.d) >= 0.03) out.push({ k: "segment", t: `<b>${esc(best.g)}</b>'s share of ${mName} ${best.d > 0 ? "grew" : "shrank"} from ${(best.s1 * 100).toFixed(0)}% to <b>${(best.s2 * 100).toFixed(0)}%</b>`, d: `First half of the period vs the second half. That's the biggest mix shift of any ${esc(best.c.name)} value.` });
+    const q = bh(cand.map(x => x.p)); cand.forEach((x, i) => (x.q = q[i]));
+    const best = cand.filter(x => x.q < ALPHA && Math.sign(x.d) === Math.sign(x.rd)).sort((x, y) => Math.abs(y.d) - Math.abs(x.d))[0];
+    if (best && Math.abs(best.d) >= 0.03) out.push({ k: "segment", t: `<b>${segName(best.c, best.g)}</b>'s share of ${mName} ${best.d > 0 ? "grew" : "shrank"} from ${(best.s1 * 100).toFixed(0)}% to <b>${(best.s2 * 100).toFixed(0)}%</b>`, d: `First half of the period vs the second half, the biggest mix shift of any ${esc(best.c.name)} value. Two-proportion z-test on row counts: ${fmtP(best.p)}, corrected for ${cand.length} values tested.` });
   }
 
   // concentration
-  {
+  // with a metric: a group's share of the metric vs its share of rows. A group that is 70% of rows and 70% of
+  // the total is just big, not important. Without a metric: share of rows vs an equal split.
+  if (M) {
+    const cand = [];
+    for (const c of smallCats) {
+      const m = new Map(); let tot = 0, rows = 0, ss = 0;
+      for (let i = 0; i < A.n; i++) { const g = c.vals[i], v = M.nums[i]; if (!g || isNaN(v)) continue; const o = m.get(g) || { s: 0, ss: 0, n: 0 }; o.s += v; o.ss += v * v; o.n++; m.set(g, o); tot += v; ss += v * v; rows++; }
+      if (!(tot > 0)) continue;
+      for (const [g, o] of m) cand.push({ c, g, share: o.s / tot, rs: o.n / rows, n: o.n, p: welch(o.n, o.s, o.ss, rows - o.n, tot - o.s, ss - o.ss) });
+    }
+    const q = bh(cand.map(x => x.p)); cand.forEach((x, i) => (x.q = q[i], x.lift = x.share / x.rs));
+    const best = cand.filter(x => x.q < ALPHA && x.share >= 0.15 && x.lift >= 1.3).sort((a, b) => b.lift - a.lift)[0];
+    if (best) out.push({ k: "segment", t: `<b>${segName(best.c, best.g)}</b> is ${(best.rs * 100).toFixed(0)}% of rows but <b>${(best.share * 100).toFixed(0)}%</b> of ${mName}`, d: `Each row in this group carries ${best.lift.toFixed(1)}× the ${esc(M.name)} of an average row. Welch's t-test vs the other rows: ${fmtP(best.p)}, corrected for ${cand.length} groups tested.` });
+  } else {
     let best = null;
     for (const c of smallCats) {
       const m = new Map(); let tot = 0;
-      for (let i = 0; i < A.n; i++) { const g = c.vals[i]; if (!g) continue; const v = M ? M.nums[i] : 1; if (isNaN(v)) continue; m.set(g, (m.get(g) || 0) + v); tot += v; }
+      for (let i = 0; i < A.n; i++) { const g = c.vals[i]; if (!g) continue; m.set(g, (m.get(g) || 0) + 1); tot++; }
       if (!tot) continue;
       const s = [...m.entries()].sort((x, y) => y[1] - x[1]);
       const share = s[0][1] / tot, lift = share * s.length;
@@ -515,7 +1343,7 @@ function buildInsights(A) {
     }
     if (best && best.lift >= 1.3) {
       const nx = best.s[1];
-      out.push({ k: "segment", t: `<b>${esc(best.s[0][0])}</b> drives <b>${(best.share * 100).toFixed(0)}%</b> of ${mName}`, d: `That's ${best.lift.toFixed(1)}× its equal share across ${best.s.length} ${esc(best.c.name)} values. Runner-up: ${esc(nx[0])} at ${((nx[1] / best.tot) * 100).toFixed(0)}%.` });
+      out.push({ k: "segment", t: `<b>${segName(best.c, best.s[0][0])}</b> drives <b>${(best.share * 100).toFixed(0)}%</b> of ${mName}`, d: `That's ${best.lift.toFixed(1)}× its equal share across ${best.s.length} ${esc(best.c.name)} values. Runner-up: ${segName(best.c, nx[0])} at ${((nx[1] / best.tot) * 100).toFixed(0)}%.` });
     }
   }
 
@@ -524,21 +1352,31 @@ function buildInsights(A) {
     const fx = [];
     for (const c of smallCats) for (const nc of A.numeric) {
       if (!nc.std) continue;
-      const g = new Map();
-      for (let i = 0; i < A.n; i++) { const k = c.vals[i], v = nc.nums[i]; if (!k || isNaN(v)) continue; const o = g.get(k) || { s: 0, n: 0 }; o.s += v; o.n++; g.set(k, o); }
-      for (const [k, o] of g) { if (o.n < Math.max(20, A.n * 0.02)) continue; const m = o.s / o.n; fx.push({ c, nc, k, m, e: (m - nc.mean) / nc.std }); }
+      const g = new Map(); let S0 = 0, SS0 = 0, N0 = 0;
+      for (let i = 0; i < A.n; i++) { const k = c.vals[i], v = nc.nums[i]; if (!k || isNaN(v)) continue; const o = g.get(k) || { s: 0, ss: 0, n: 0 }; o.s += v; o.ss += v * v; o.n++; g.set(k, o); S0 += v; SS0 += v * v; N0++; }
+      for (const [k, o] of g) {
+        if (o.n < Math.max(20, A.n * 0.02)) continue;
+        // Welch's t-test: this group vs every other row
+        const m = o.s / o.n;
+        fx.push({ c, nc, k, m, n: o.n, e: (m - nc.mean) / nc.std, p: welch(o.n, o.s, o.ss, N0 - o.n, S0 - o.s, SS0 - o.ss) });
+      }
     }
-    fx.sort((a, b) => Math.abs(b.e) - Math.abs(a.e));
+    const fq = bh(fx.map(f => (isNaN(f.p) ? 1 : f.p))); fx.forEach((f, i) => (f.q = fq[i]));
+    const nTests = fx.length;
+    // effects on the headline metric matter most to the reader, so they get a 1.5x boost in the ranking
+    const rank = f => Math.abs(f.e) * (f.nc === M ? 1.5 : 1);
+    fx.sort((a, b) => rank(b) - rank(a));
     const used = new Set(); let shown = 0;
     // at most 1 when there's a strong headline to leave room for outliers / quality, else 2
     const cap = fx.length && Math.abs(fx[0].e) >= 1 ? 2 : 1;
     for (const f of fx) {
-      if (shown >= cap || Math.abs(f.e) < 0.4) break;
+      if (shown >= cap) break;
+      if (Math.abs(f.e) < 0.4) continue;
       // one finding per numeric column and per segment, so the same group isn't reported twice
       const seg = f.c.name + "=" + f.k;
-      if (used.has(f.nc.name) || used.has(seg) || (M && f.nc === M)) continue;
+      if (!(f.q < ALPHA) || used.has(f.nc.name) || used.has(seg)) continue;
       used.add(f.nc.name); used.add(seg); shown++;
-      out.push({ k: "segment", t: `<b>${esc(f.c.name)} = ${esc(f.k)}</b> stands out on ${esc(f.nc.name)}: <b>${fmt(f.m, f.nc)}</b> vs ${fmt(f.nc.mean, f.nc)} average`, d: `${Math.abs(f.e).toFixed(1)} standard deviations ${f.e > 0 ? "above" : "below"} the overall mean, the largest gap of any ${esc(f.c.name)} segment.` });
+      out.push({ k: "segment", t: `<b>${esc(f.c.name)} = ${esc(f.k)}</b> stands out on ${esc(f.nc.name)}: <b>${fmt(f.m, f.nc)}</b> vs ${fmt(f.nc.mean, f.nc)} average`, d: `${Math.abs(f.e).toFixed(1)} standard deviations ${f.e > 0 ? "above" : "below"} the overall mean (${f.n.toLocaleString()} rows). Welch's t-test vs all other rows: ${fmtP(f.p)}, still significant after correcting for ${nTests} group comparisons.` });
     }
   }
 
@@ -566,6 +1404,8 @@ function buildInsights(A) {
   const miss = A.cols.filter(c => c.missing > 0).sort((a, b) => b.missing - a.missing);
   if (miss.length) out.push({ k: "quality", t: `<b>${esc(miss[0].name)}</b> is missing in <b>${((miss[0].missing / A.n) * 100).toFixed(1)}%</b> of rows`, d: miss.length === 1 ? `Every other column is 100% complete. Overall completeness: ${(A.completeness * 100).toFixed(1)}%.` : `${miss.length} columns have gaps. Overall completeness: ${(A.completeness * 100).toFixed(1)}%.` });
   else out.push({ k: "quality", t: `<b>No missing values</b>. Every column is 100% complete`, d: `${A.n.toLocaleString()} rows × ${A.cols.length} columns, ready for modelling.` });
+  if (A.sums.length) { const s = A.sums[0]; out[out.length - 1].d += ` Note: ${esc(s.w.name)} is exactly ${esc(s.a.name)} + ${esc(s.b.name)}, so those aren't compared against each other.`; }
+  if (A.dupPairs.length) { const p = A.dupPairs[0]; out[out.length - 1].d += ` ${esc(p.a.name)} and ${esc(p.b.name)} are near-duplicates (r = ${p.r.toFixed(2)}), so a model needs only one of them.`; }
 
   // headlines lead with bold column/value names, which stay exactly as written in the data
   return out;
@@ -672,7 +1512,7 @@ function countUp(el, to, f) {
 function render(A, ms) {
   $("#dsName").textContent = state.name;
   $("#dlBtn").disabled = !state.isSample;
-  $("#nowShowing").textContent = state.isSample ? "Currently showing a 2-year e-commerce sample" : `Currently showing ${state.name}`;
+  $("#nowShowing").textContent = state.isSample ? "Currently showing 2 years of real bike-share data from Washington, DC" : `Currently showing ${state.name}`;
   $("#perf").innerHTML = `<span class="dot"></span>Profiled <b>${A.n.toLocaleString()}</b> rows × <b>${A.cols.length}</b> columns in <b>${ms < 10 ? ms.toFixed(1) : Math.round(ms)} ms</b>, entirely in your browser.`;
 
   // KPIs
@@ -681,7 +1521,7 @@ function render(A, ms) {
     { l: "Rows", v: A.n, f: v => Math.round(v).toLocaleString("en-US"), s: `${A.cols.length} columns` },
     { l: "Column types", text: `${tc("number")} · ${tc("category")} · ${tc("date")}`, s: "numeric · categorical · date" },
   ];
-  if (M) k.push({ l: `Total ${M.name}`, v: M.sum, f: v => fmt(v, M), s: `avg ${fmt(M.mean, M)} · median ${fmt(M.median, M)}` });
+  if (M) k.push({ l: /^total/i.test(M.name) ? M.name : `Total ${M.name}`, v: M.sum, f: v => fmt(v, M), s: `avg ${fmt(M.mean, M)} · median ${fmt(M.median, M)}` });
   if (S) {
     const val = S.yoy != null ? S.yoy : S.pctPer;
     k.push({ l: S.yoy != null ? "Year over year" : `Trend per ${S.gran}`, v: val, f: v => pct(v), cls: val >= 0 ? "up" : "down", s: `${esc(metricName(A))}, ${S.pts.length} ${S.gran}s` });
@@ -710,7 +1550,9 @@ function render(A, ms) {
     const opts = A.numeric.map((c, i) => `<option value="${i}">${esc(c.name)}</option>`).join("");
     $("#expX").innerHTML = opts; $("#expY").innerHTML = opts;
     let bi = 0, bj = 1, br = -1;
-    A.corrCols.forEach((_, i) => A.corrCols.forEach((_, j) => { const r = Math.abs(A.corr[i][j]); if (j > i && r > br) { br = r; bi = i; bj = j; } }));
+    // open on the strongest relationship that isn't a whole-vs-part or near-duplicate pair
+    const trivial = (x, y) => A.sums.some(s => (s.w === x && (s.a === y || s.b === y)) || (s.w === y && (s.a === x || s.b === x)));
+    A.corrCols.forEach((x, i) => A.corrCols.forEach((y, j) => { const r = Math.abs(A.corr[i][j]); if (j > i && r > br && r < 0.95 && !trivial(x, y)) { br = r; bi = i; bj = j; } }));
     $("#expX").value = bi; $("#expY").value = bj; renderExplorer();
   }
 
@@ -746,7 +1588,7 @@ function renderExplorer() {
   const A = state.A, xc = A.numeric[+$("#expX").value], yc = A.numeric[+$("#expY").value];
   const s = scatter(xc, yc);
   $("#expChart").innerHTML = s.svg;
-  $("#expStats").innerHTML = `<span>r = <b>${s.reg.r.toFixed(3)}</b></span><span>R² = <b>${(s.reg.r ** 2).toFixed(3)}</b></span><span>n = <b>${s.n.toLocaleString()}</b></span><span>Each +1 ${esc(xc.name)} ≈ <b>${s.reg.slope >= 0 ? "+" : ""}${fmt(s.reg.slope, yc)}</b> ${esc(yc.name)}</span>`;
+  $("#expStats").innerHTML = `<span>r = <b>${s.reg.r.toFixed(3)}</b></span><span>R² = <b>${(s.reg.r ** 2).toFixed(3)}</b></span><span>n = <b>${s.n.toLocaleString()}</b></span><span><b>${fmtP(corrP(s.reg.r, s.n))}</b></span><span>Each +1 ${esc(xc.name)} ≈ <b>${s.reg.slope >= 0 ? "+" : ""}${fmt(s.reg.slope, yc)}</b> ${esc(yc.name)}</span>`;
 }
 
 function renderBreakdown() {
@@ -764,7 +1606,8 @@ function renderBreakdown() {
   const tot = items.reduce((a, d) => a + d.v, 0);
   if (agg === "sum" || agg === "count") items.forEach(d => (d.share = tot ? d.v / tot : 0));
   const more = items.length - 15; items = items.slice(0, 15);
-  $("#brkSub").textContent = `${{ sum: "Total", avg: "Average", median: "Median", count: "Number of rows" }[agg]}${nc ? " " + nc.name : ""} by ${c.name}${more > 0 ? ` (top 15 of ${more + 15})` : ""}`;
+  const lead = agg === "sum" && nc && /^total/i.test(nc.name) ? "" : { sum: "Total", avg: "Average", median: "Median", count: "Number of rows" }[agg];
+  $("#brkSub").textContent = `${[lead, nc ? nc.name : ""].filter(Boolean).join(" ")} by ${c.name}${more > 0 ? ` (top 15 of ${more + 15})` : ""}`;
   $("#brkChart").innerHTML = hbars(items, nc);
 }
 
@@ -789,7 +1632,7 @@ function toast(msg) { const t = $("#toast"); t.textContent = msg; t.classList.ad
 
 $("#file").onchange = e => readFile(e.target.files[0]);
 $("#file2").onchange = e => readFile(e.target.files[0]);
-$("#sampleBtn").onclick = () => load(makeSample(), "ecommerce_orders_2024-2025.csv", true);
+$("#sampleBtn").onclick = () => load(makeSample(), SAMPLE_NAME, true);
 $("#dlBtn").onclick = () => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([toCSV(state.ds)], { type: "text/csv" })); a.download = state.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); };
 $("#printBtn").onclick = () => window.print();
 $("#expX").onchange = $("#expY").onchange = renderExplorer;
@@ -822,7 +1665,7 @@ addEventListener("dragleave", () => { if (--dragDepth <= 0) { dragDepth = 0; $("
 addEventListener("dragover", e => e.preventDefault());
 addEventListener("drop", e => { e.preventDefault(); dragDepth = 0; $("#overlay").classList.remove("on"); readFile(e.dataTransfer.files[0]); });
 
-load(makeSample(), "ecommerce_orders_2024-2025.csv", true);
+load(makeSample(), SAMPLE_NAME, true);
 </script>
 </body>
 </html>
