@@ -464,12 +464,12 @@ const metricName = A => (A.metric ? A.metric.name : "row count");
 
 /* ---------------------------------------------------------------- insights engine */
 function buildInsights(A) {
-  const out = []; const M = A.metric, S = A.series; const mName = esc(metricName(A));
+  const out = []; const M = A.metric, S = A.series; const mName = `<b>${esc(metricName(A))}</b>`;
 
   if (S && S.pts.length >= 3) {
     if (S.yoy != null) out.push({ k: "trend", t: `${mName} is ${S.yoy >= 0 ? "up" : "down"} <b>${pct(S.yoy)}</b> year over year`, d: `Last 12 months: ${fmt(S.last12, M)} vs ${fmt(S.prev12, M)} the 12 months before. The fitted trend adds ${pct(S.pctPer)} per month.` });
     else out.push({ k: "trend", t: `${mName} is trending <b>${S.pctPer >= 0 ? "up" : "down"} ${Math.abs(S.pctPer).toFixed(1)}%</b> per ${S.gran}`, d: `Least-squares fit across ${S.pts.length} ${S.gran}s (r = ${S.reg.r.toFixed(2)}).` });
-    if (S.season && S.season.lift > 15) out.push({ k: "season", t: `<b>${S.season.month}</b> runs <b>${S.season.lift.toFixed(0)}% above</b> a typical month`, d: `A repeating seasonal peak, seen in all ${S.season.years} years of data. Plan inventory and staffing around it.` });
+    if (S.season && S.season.lift > 15) out.push({ k: "season", t: `<b>${S.season.month}</b> runs <b>${S.season.lift.toFixed(0)}% above</b> a typical month`, d: `A repeating seasonal peak, seen in all ${S.season.years} years of data, not a one-off spike.` });
     else out.push({ k: "trend", t: `Best ${S.gran}: <b>${esc(S.best.label)}</b>`, d: `${fmt(S.best.v, M)}, ${((S.best.v / S.mean - 1) * 100).toFixed(0)}% above the average ${S.gran}.` });
   }
 
@@ -529,35 +529,46 @@ function buildInsights(A) {
       for (const [k, o] of g) { if (o.n < Math.max(20, A.n * 0.02)) continue; const m = o.s / o.n; fx.push({ c, nc, k, m, e: (m - nc.mean) / nc.std }); }
     }
     fx.sort((a, b) => Math.abs(b.e) - Math.abs(a.e));
-    const used = new Set();
+    const used = new Set(); let shown = 0;
+    // at most 1 when there's a strong headline to leave room for outliers / quality, else 2
+    const cap = fx.length && Math.abs(fx[0].e) >= 1 ? 2 : 1;
     for (const f of fx) {
-      if (used.size >= 2 || Math.abs(f.e) < 0.4) break;
-      if (used.has(f.nc.name) || (M && f.nc === M)) continue;
-      used.add(f.nc.name);
-      out.push({ k: "segment", t: `<b>${esc(f.k)}</b> stands out on ${esc(f.nc.name)}: <b>${fmt(f.m, f.nc)}</b> vs ${fmt(f.nc.mean, f.nc)} average`, d: `${Math.abs(f.e).toFixed(1)} standard deviations ${f.e > 0 ? "above" : "below"} the overall mean, the largest gap of any ${esc(f.c.name)} segment.` });
+      if (shown >= cap || Math.abs(f.e) < 0.4) break;
+      // one finding per numeric column and per segment, so the same group isn't reported twice
+      const seg = f.c.name + "=" + f.k;
+      if (used.has(f.nc.name) || used.has(seg) || (M && f.nc === M)) continue;
+      used.add(f.nc.name); used.add(seg); shown++;
+      out.push({ k: "segment", t: `<b>${esc(f.c.name)} = ${esc(f.k)}</b> stands out on ${esc(f.nc.name)}: <b>${fmt(f.m, f.nc)}</b> vs ${fmt(f.nc.mean, f.nc)} average`, d: `${Math.abs(f.e).toFixed(1)} standard deviations ${f.e > 0 ? "above" : "below"} the overall mean, the largest gap of any ${esc(f.c.name)} segment.` });
     }
   }
 
   // outliers
   // rank by how far the most extreme value sits beyond the fence, not by raw count
   // (multi-modal columns like price-by-category trip the fence a lot without being anomalous)
-  const sev = c => (c.outliers && c.q3 > c.q1 ? (c.max - c.q3) / (3 * (c.q3 - c.q1)) : 0);
+  const sev = c => (c.outliers && c.q3 > c.q1 ? Math.max(c.max - c.q3, c.q1 - c.min) / (3 * (c.q3 - c.q1)) : 0);
   const oc = [...A.numeric].sort((a, b) => sev(b) - sev(a))[0];
-  if (oc && oc.outliers > 0) out.push({ k: "outlier", t: `<b>${oc.outliers}</b> extreme value${oc.outliers > 1 ? "s" : ""} in ${esc(oc.name)}`, d: `Beyond Tukey's far-out fence (> ${fmt(oc.hiFence, oc)}), max ${fmt(oc.max, oc)}. Could be bulk orders, entry errors or your best customers. Worth a look.` });
+  if (oc && oc.outliers > 0) {
+    out.splice(7); // outliers always make the cut too
+    const hi = oc.valid.filter(v => v > oc.hiFence).length, lo = oc.valid.filter(v => v < oc.loFence).length;
+    const parts = [];
+    if (hi) parts.push(`${hi} above ${fmt(oc.hiFence, oc)} (max ${fmt(oc.max, oc)})`);
+    if (lo) parts.push(`${lo} below ${fmt(oc.loFence, oc)} (min ${fmt(oc.min, oc)})`);
+    out.push({ k: "outlier", t: `<b>${oc.outliers}</b> extreme value${oc.outliers > 1 ? "s" : ""} in ${esc(oc.name)}`, d: `Beyond Tukey's far-out fences: ${parts.join(", ")}. Could be data-entry errors or genuinely unusual cases. Worth a look.` });
+  }
 
   // skew
   const sk = M && Math.abs(M.skew) > 1 ? M : A.numeric.find(c => Math.abs(c.skew) > 1.5);
-  if (sk) out.push({ k: "dist", t: `${esc(sk.name)} is <b>${sk.skew > 0 ? "right" : "left"}-skewed</b> (skew ${sk.skew.toFixed(1)})`, d: `Median ${fmt(sk.median, sk)} vs mean ${fmt(sk.mean, sk)}. A few ${sk.skew > 0 ? "large" : "small"} values pull the average, so the median is the better "typical" value.` });
+  if (sk) out.push({ k: "dist", t: `<b>${esc(sk.name)}</b> is <b>${sk.skew > 0 ? "right" : "left"}-skewed</b> (skew ${sk.skew.toFixed(1)})`, d: `Median ${fmt(sk.median, sk)} vs mean ${fmt(sk.mean, sk)}. A few ${sk.skew > 0 ? "large" : "small"} values pull the average, so the median is the better "typical" value.` });
 
   // quality
+  // data quality always makes the cut: keep 8 findings, then append it
+  out.splice(8);
   const miss = A.cols.filter(c => c.missing > 0).sort((a, b) => b.missing - a.missing);
-  if (miss.length) out.push({ k: "quality", t: `${esc(miss[0].name)} is missing in <b>${((miss[0].missing / A.n) * 100).toFixed(1)}%</b> of rows`, d: miss.length === 1 ? `Every other column is 100% complete. Overall completeness: ${(A.completeness * 100).toFixed(1)}%.` : `${miss.length} columns have gaps. Overall completeness: ${(A.completeness * 100).toFixed(1)}%.` });
+  if (miss.length) out.push({ k: "quality", t: `<b>${esc(miss[0].name)}</b> is missing in <b>${((miss[0].missing / A.n) * 100).toFixed(1)}%</b> of rows`, d: miss.length === 1 ? `Every other column is 100% complete. Overall completeness: ${(A.completeness * 100).toFixed(1)}%.` : `${miss.length} columns have gaps. Overall completeness: ${(A.completeness * 100).toFixed(1)}%.` });
   else out.push({ k: "quality", t: `<b>No missing values</b>. Every column is 100% complete`, d: `${A.n.toLocaleString()} rows × ${A.cols.length} columns, ready for modelling.` });
 
-  // capitalise the first visible letter of each headline
-  // (only plain text: values inside <b> are the user's data and stay as written)
-  out.forEach(o => (o.t = o.t.replace(/^[a-z]/, ch => ch.toUpperCase())));
-  return out.slice(0, 9);
+  // headlines lead with bold column/value names, which stay exactly as written in the data
+  return out;
 }
 
 /* ---------------------------------------------------------------- SVG charts */
@@ -686,7 +697,7 @@ function render(A, ms) {
   // trend
   $("#trendCard").hidden = !S;
   if (S) {
-    $("#trendTitle").textContent = `${metricName(A)[0].toUpperCase() + metricName(A).slice(1)} by ${S.gran}`;
+    $("#trendTitle").textContent = `${A.metric ? A.metric.name : "Row count"} by ${S.gran}`;
     $("#trendSub").innerHTML = `Dashed line: least-squares trend (${pct(S.pctPer)} per ${S.gran}). Hover for details.`;
     $("#trendChart").innerHTML = lineChart(S, M);
   }
